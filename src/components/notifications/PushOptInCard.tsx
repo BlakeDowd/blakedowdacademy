@@ -57,7 +57,7 @@ export function PushOptInCard() {
                 ? "Blocked in browser settings — allow notifications, then try again."
                 : state === "no_key"
                   ? "Phone alerts aren’t set up on the server yet."
-                  : "Ping when a coaching video lands or you win a prize."}
+                  : "Get a badge on your home-screen app icon when a video or message arrives. Use Add to Home Screen first."}
             </p>
             {error && <p className="mt-1 text-[11px] font-medium text-[#FFC966]">{error}</p>}
             <div className="mt-2.5 flex items-center gap-2">

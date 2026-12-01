@@ -40,10 +40,33 @@ export async function fetchVapidPublicKey(): Promise<string | null> {
 export async function registerPushWorker(): Promise<ServiceWorkerRegistration | null> {
   if (!pushSupported()) return null;
   try {
-    return await navigator.serviceWorker.register("/sw.js");
+    const reg = await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+    void reg.update().catch(() => null);
+    return reg;
   } catch (e) {
     console.warn("[push] SW register failed", e);
     return null;
+  }
+}
+
+/** Update / clear the phone home-screen icon badge (installed PWA only). */
+export async function setHomeScreenBadge(unread: number): Promise<void> {
+  const n = Math.max(0, Math.floor(unread));
+  try {
+    const nav = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (n > 0 && typeof nav.setAppBadge === "function") await nav.setAppBadge(n);
+    else if (typeof nav.clearAppBadge === "function") await nav.clearAppBadge();
+  } catch {
+    /* ignore */
+  }
+  try {
+    const reg = await navigator.serviceWorker.ready.catch(() => null);
+    reg?.active?.postMessage({ type: "set-app-badge", unread: n });
+  } catch {
+    /* ignore */
   }
 }
 

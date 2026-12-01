@@ -57,11 +57,19 @@ export async function deliverNotification(payload: NotifyPayload): Promise<{ ok:
   const rows = (subs ?? []) as SubRow[];
   if (rows.length === 0) return { ok: true, reason: "saved_no_subscribers" };
 
+  // Unread count for the home-screen app icon badge (Badging API in the service worker).
+  const { count: unreadCount } = await db
+    .from("app_notifications")
+    .select("*", { count: "exact", head: true })
+    .eq("user_id", payload.userId)
+    .is("read_at", null);
+
   const payloadJson = JSON.stringify({
     title,
     body,
     href: href || "/",
     kind: payload.kind,
+    unread: Math.max(1, unreadCount ?? 1),
   });
 
   await Promise.all(

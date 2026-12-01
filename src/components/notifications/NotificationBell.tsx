@@ -5,20 +5,8 @@ import Link from "next/link";
 import { Bell } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import type { AppNotification } from "@/lib/notifications";
+import { setHomeScreenBadge } from "@/lib/pushClient";
 import { usePushOptIn } from "@/hooks/usePushOptIn";
-
-function syncAppBadge(count: number) {
-  try {
-    const nav = navigator as Navigator & {
-      setAppBadge?: (n?: number) => Promise<void>;
-      clearAppBadge?: () => Promise<void>;
-    };
-    if (count > 0 && typeof nav.setAppBadge === "function") void nav.setAppBadge(count);
-    else if (typeof nav.clearAppBadge === "function") void nav.clearAppBadge();
-  } catch {
-    /* unsupported */
-  }
-}
 
 export function NotificationBell() {
   const { user } = useAuth();
@@ -39,7 +27,7 @@ export function NotificationBell() {
       const nextUnread = data.unread ?? 0;
       setItems(data.notifications ?? []);
       setUnread(nextUnread);
-      syncAppBadge(nextUnread);
+      void setHomeScreenBadge(nextUnread);
     } catch {
       /* ignore */
     }

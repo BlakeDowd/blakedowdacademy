@@ -1,4 +1,4 @@
-/* Blake Dowd Golf — Web Push service worker */
+/* Blake Dowd Golf — Web Push + home-screen app badge (v2) */
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
@@ -13,22 +13,44 @@ function pingClients(message) {
   });
 }
 
+/** Home-screen icon badge (installed PWA / Add to Home Screen). */
+async function setHomeBadge(count) {
+  try {
+    const n = Math.max(0, Number(count) || 0);
+    if (typeof navigator.setAppBadge === "function") {
+      if (n > 0) await navigator.setAppBadge(n);
+      else if (typeof navigator.clearAppBadge === "function") await navigator.clearAppBadge();
+    }
+  } catch {
+    /* Badging API not available on this device */
+  }
+}
+
 self.addEventListener("push", (event) => {
-  let data = { title: "Blake Dowd Golf", body: "You have a new update.", href: "/" };
+  let data = {
+    title: "Blake Dowd Golf",
+    body: "You have a new update.",
+    href: "/",
+    unread: 1,
+  };
   try {
     if (event.data) data = { ...data, ...event.data.json() };
   } catch {
     /* ignore */
   }
+
+  const unread = Math.max(1, Number(data.unread) || 1);
+
   event.waitUntil(
     Promise.all([
       self.registration.showNotification(data.title || "Blake Dowd Golf", {
         body: data.body || "",
         icon: "/icons/icon-192.png",
         badge: "/icons/icon-192.png",
-        data: { href: data.href || "/" },
+        data: { href: data.href || "/", unread },
       }),
-      pingClients({ type: "notifications-updated" }),
+      setHomeBadge(unread),
+      pingClients({ type: "notifications-updated", unread }),
     ]),
   );
 });
@@ -47,4 +69,11 @@ self.addEventListener("notificationclick", (event) => {
       if (self.clients.openWindow) return self.clients.openWindow(href);
     }),
   );
+});
+
+self.addEventListener("message", (event) => {
+  const data = event.data || {};
+  if (data.type === "set-app-badge") {
+    event.waitUntil(setHomeBadge(data.unread ?? 0));
+  }
 });
