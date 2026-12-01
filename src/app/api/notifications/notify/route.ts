@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isCoachEmail } from "@/lib/coachEmails";
+import { isCoachUserId } from "@/lib/coachUserIds";
 import { deliverNotification } from "@/lib/notificationsServer";
 import type { NotificationKind } from "@/lib/notifications";
 import { requireNotificationUser } from "@/lib/notificationAuth";
@@ -34,7 +35,10 @@ export async function POST(req: Request) {
     coach = (profile?.role ?? "").toLowerCase() === "coach";
   }
   if (!coach && user.id !== targetId) {
-    return NextResponse.json({ error: "Not allowed" }, { status: 403 });
+    const targetIsCoach = await isCoachUserId(targetId);
+    if (!targetIsCoach) {
+      return NextResponse.json({ error: "Not allowed" }, { status: 403 });
+    }
   }
 
   const result = await deliverNotification({

@@ -7,6 +7,19 @@ import { useAuth } from "@/contexts/AuthContext";
 import type { AppNotification } from "@/lib/notifications";
 import { usePushOptIn } from "@/hooks/usePushOptIn";
 
+function syncAppBadge(count: number) {
+  try {
+    const nav = navigator as Navigator & {
+      setAppBadge?: (n?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (count > 0 && typeof nav.setAppBadge === "function") void nav.setAppBadge(count);
+    else if (typeof nav.clearAppBadge === "function") void nav.clearAppBadge();
+  } catch {
+    /* unsupported */
+  }
+}
+
 export function NotificationBell() {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
@@ -23,8 +36,10 @@ export function NotificationBell() {
       const res = await fetch("/api/notifications/list", { headers: await notificationAuthHeaders() });
       if (!res.ok) return;
       const data = (await res.json()) as { notifications: AppNotification[]; unread: number };
+      const nextUnread = data.unread ?? 0;
       setItems(data.notifications ?? []);
-      setUnread(data.unread ?? 0);
+      setUnread(nextUnread);
+      syncAppBadge(nextUnread);
     } catch {
       /* ignore */
     }
@@ -32,8 +47,28 @@ export function NotificationBell() {
 
   useEffect(() => {
     void load();
-    const t = window.setInterval(() => void load(), 60_000);
-    return () => window.clearInterval(t);
+    const t = window.setInterval(() => void load(), 12_000);
+    const onFocus = () => void load();
+    const onVis = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const onSw = (event: MessageEvent) => {
+      const data = event.data as { type?: string } | undefined;
+      if (data?.type === "notifications-updated" || data?.type === "notification-click") void load();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", onSw);
+    }
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", onSw);
+      }
+    };
   }, [load]);
 
   useEffect(() => {
@@ -47,7 +82,6 @@ export function NotificationBell() {
     if (!btn) return;
     const r = btn.getBoundingClientRect();
     const width = Math.min(320, window.innerWidth - 16);
-    // Prefer right-align under the bell; clamp so it never leaves the screen.
     let left = r.right - width;
     left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
     const top = Math.min(r.bottom + 6, window.innerHeight - 120);
@@ -104,7 +138,7 @@ export function NotificationBell() {
       >
         <Bell className="h-5 w-5" />
         {unread > 0 && (
-          <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FFA500] px-1 text-[10px] font-bold text-white">
+          <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FFA500] px-1 text-[10px] font-bold leading-none text-white">
             {unread > 9 ? "9+" : unread}
           </span>
         )}

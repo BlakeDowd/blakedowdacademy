@@ -7,6 +7,12 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+function pingClients(message) {
+  return self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+    for (const client of clients) client.postMessage(message);
+  });
+}
+
 self.addEventListener("push", (event) => {
   let data = { title: "Blake Dowd Golf", body: "You have a new update.", href: "/" };
   try {
@@ -15,12 +21,15 @@ self.addEventListener("push", (event) => {
     /* ignore */
   }
   event.waitUntil(
-    self.registration.showNotification(data.title || "Blake Dowd Golf", {
-      body: data.body || "",
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
-      data: { href: data.href || "/" },
-    }),
+    Promise.all([
+      self.registration.showNotification(data.title || "Blake Dowd Golf", {
+        body: data.body || "",
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        data: { href: data.href || "/" },
+      }),
+      pingClients({ type: "notifications-updated" }),
+    ]),
   );
 });
 

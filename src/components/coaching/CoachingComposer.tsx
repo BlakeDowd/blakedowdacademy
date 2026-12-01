@@ -120,16 +120,28 @@ async function submit(input: SubmitInput): Promise<SubmitResult> {
     contactInfo: hasVideo ? input.notes?.contact : undefined,
     directionalMisses: hasVideo ? input.notes?.directional : undefined,
   });
-  if (input.authorIsCoach && input.studentId !== input.authorId) {
-    const { coachingNotifyFromPost, requestNotify } = await import("@/lib/notifications");
+  {
+    const { coachingNotifyFromPost, requestNotify, requestNotifyCoaches } = await import(
+      "@/lib/notifications"
+    );
     const payload = coachingNotifyFromPost({
       studentId: input.studentId,
       authorId: input.authorId,
-      authorIsCoach: true,
+      authorIsCoach: input.authorIsCoach,
       hasVideo,
+      studentName: input.studentName,
       body: input.body,
     });
-    if (payload) void requestNotify(payload);
+    if (payload) {
+      if (input.authorIsCoach) void requestNotify(payload);
+      else
+        void requestNotifyCoaches({
+          kind: payload.kind,
+          title: payload.title,
+          body: payload.body,
+          href: payload.href,
+        });
+    }
   }
   return { post, failed, firstError };
 }
