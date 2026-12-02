@@ -94,17 +94,49 @@ export async function deleteHabit(id: string): Promise<{ ok: boolean; error?: st
 export async function toggleHabitToday(
   id: string,
   completed: boolean,
+  on?: string,
 ): Promise<{ ok: boolean; error?: string }> {
   const res = await fetch("/api/habits/complete", {
     method: "POST",
     headers: await authHeaders(),
-    body: JSON.stringify({ id, completed }),
+    body: JSON.stringify({ id, completed, on }),
   });
   if (!res.ok) {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     return { ok: false, error: data.error || "Couldn’t update." };
   }
   return { ok: true };
+}
+
+export type HabitHistoryDay = {
+  date: string;
+  due: boolean;
+  completed: boolean;
+  completedAt: string | null;
+};
+
+export type HabitHistory = {
+  habitId: string;
+  title: string;
+  timezone: string;
+  today: string;
+  days: HabitHistoryDay[];
+  completions: { date: string; at: string }[];
+  stats: {
+    windowDays: number;
+    dueDays: number;
+    completedDays: number;
+    rate: number;
+    totalCompletions: number;
+  };
+};
+
+export async function fetchHabitHistory(id: string, days = 84): Promise<HabitHistory | null> {
+  const res = await fetch(`/api/habits/history?id=${encodeURIComponent(id)}&days=${days}`, {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) return null;
+  return (await res.json()) as HabitHistory;
 }
 
 /** Local calendar date YYYY-MM-DD in a given IANA timezone. */

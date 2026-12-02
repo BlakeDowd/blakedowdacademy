@@ -748,10 +748,10 @@ function RehearseView({
     ROUTINE_GAME_PARTS.find((p) => p.id === routine.gamePart)?.label ?? "Routine";
   const hint = running
     ? voiceOn
-      ? 'Running — say “stop” or tap Stop'
+      ? 'Running — say “stop” / “pause” (speak up) or tap Stop'
       : "Running — tap Stop when done"
     : voiceOn
-      ? 'Ready — say “start” or tap Start'
+      ? 'Ready — say “start” / “begin” (speak up) or tap Start'
       : "Ready — tap Start to time this stage";
 
   return (
