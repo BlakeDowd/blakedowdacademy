@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Bell } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import type { AppNotification } from "@/lib/notifications";
-import { setHomeScreenBadge } from "@/lib/pushClient";
+import { clearHomeScreenAlerts, setHomeScreenBadge } from "@/lib/pushClient";
 import { usePushOptIn } from "@/hooks/usePushOptIn";
 
 export function NotificationBell() {
@@ -33,16 +33,40 @@ export function NotificationBell() {
     }
   }, [user?.id]);
 
+  const markAllRead = useCallback(async () => {
+    if (!user?.id) return;
+    try {
+      const { notificationAuthHeaders } = await import("@/lib/notificationAuthClient");
+      await fetch("/api/notifications/list", {
+        method: "PATCH",
+        headers: await notificationAuthHeaders(),
+        body: JSON.stringify({ all: true }),
+      });
+      setUnread(0);
+      setItems((prev) => prev.map((n) => ({ ...n, readAt: n.readAt || new Date().toISOString() })));
+      await clearHomeScreenAlerts();
+    } catch {
+      /* ignore */
+    }
+  }, [user?.id]);
+
   useEffect(() => {
     void load();
     const t = window.setInterval(() => void load(), 12_000);
-    const onFocus = () => void load();
+    const onFocus = () => {
+      void load();
+    };
     const onVis = () => {
       if (document.visibilityState === "visible") void load();
     };
     const onSw = (event: MessageEvent) => {
-      const data = event.data as { type?: string } | undefined;
-      if (data?.type === "notifications-updated" || data?.type === "notification-click") void load();
+      const data = event.data as { type?: string; clearBadge?: boolean } | undefined;
+      if (data?.type === "notification-click") {
+        void markAllRead();
+        void load();
+        return;
+      }
+      if (data?.type === "notifications-updated") void load();
     };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
@@ -57,13 +81,14 @@ export function NotificationBell() {
         navigator.serviceWorker.removeEventListener("message", onSw);
       }
     };
-  }, [load]);
+  }, [load, markAllRead]);
 
   useEffect(() => {
     if (!open) return;
-    void load();
     void refreshPushState();
-  }, [open, load, refreshPushState]);
+    // Opening the inbox = you've looked — clear home-screen badge.
+    void markAllRead().then(() => void load());
+  }, [open, load, markAllRead, refreshPushState]);
 
   const placePanel = useCallback(() => {
     const btn = btnRef.current;
@@ -105,16 +130,6 @@ export function NotificationBell() {
     void load();
   };
 
-  const markAll = async () => {
-    const { notificationAuthHeaders } = await import("@/lib/notificationAuthClient");
-    await fetch("/api/notifications/list", {
-      method: "PATCH",
-      headers: await notificationAuthHeaders(),
-      body: JSON.stringify({ all: true }),
-    });
-    void load();
-  };
-
   return (
     <div className="relative">
       <button
@@ -147,7 +162,7 @@ export function NotificationBell() {
             <div className="flex shrink-0 items-center justify-between border-b border-stone-100 px-3 py-2">
               <p className="text-sm font-bold text-stone-900">Notifications</p>
               {unread > 0 && (
-                <button type="button" onClick={() => void markAll()} className="text-[11px] font-semibold text-[#014421]">
+                <button type="button" onClick={() => void markAllRead()} className="text-[11px] font-semibold text-[#014421]">
                   Mark all read
                 </button>
               )}
@@ -157,7 +172,7 @@ export function NotificationBell() {
                 <p className="text-xs leading-snug text-stone-600">
                   {pushState === "denied"
                     ? "Blocked in browser settings — allow notifications for this site, then tap below."
-                    : "Phone alerts are off. Enable to get coaching videos and prize wins."}
+                    : "Phone alerts are off. Enable to get coaching videos, practice reminders, and prize wins."}
                 </p>
                 <button
                   type="button"

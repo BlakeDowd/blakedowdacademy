@@ -1,4 +1,10 @@
 {
+  "crons": [
+    {
+      "path": "/api/cron/practice-reminders",
+      "schedule": "*/15 * * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
@@ -19,4 +25,3 @@
     }
   ]
 }
-

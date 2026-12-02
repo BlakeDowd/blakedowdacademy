@@ -58,6 +58,8 @@ interface DayPlan {
   dayName: string;
   selected: boolean;
   availableTime: number; // in minutes
+  /** Local HH:MM — phone alert to open the app (optional). */
+  alertTime?: string | null;
   selectedFacilities: FacilityType[]; // Multi-select
   roundType: RoundType;
   drills: Array<{
@@ -1651,6 +1653,17 @@ export default function PracticePage() {
     });
   };
 
+  const updateAlertTime = (dayIndex: number, alertTime: string) => {
+    setWeeklyPlan((prev) => {
+      const existing = prev[dayIndex];
+      if (!existing) return prev;
+      return {
+        ...prev,
+        [dayIndex]: { ...existing, alertTime: alertTime.trim() || null },
+      };
+    });
+  };
+
   const toggleFacility = (dayIndex: number, facilityType: FacilityType) => {
     setWeeklyPlan(prev => {
       const dayData = prev[dayIndex];
@@ -2647,6 +2660,22 @@ export default function PracticePage() {
 
     setGeneratedPlan(newPlan);
     setWeeklyPlan(newPlan);
+
+    // Schedule phone alerts for days with a reminder time.
+    try {
+      const { syncPracticeReminders } = await import("@/lib/practiceReminders");
+      const reminderDays = Object.values(newPlan)
+        .filter((d) => d?.selected && d.date && d.alertTime && ((d.availableTime || 0) > 0 || d.drills?.length))
+        .map((d) => ({
+          planDate: d.date as string,
+          alertTime: d.alertTime as string,
+          dayName: d.dayName,
+          minutes: d.availableTime || 0,
+        }));
+      if (reminderDays.length) void syncPracticeReminders(reminderDays);
+    } catch (e) {
+      console.warn("practice reminder sync", e);
+    }
   };
 
   const buildWeekFromPlanner = async () => {
@@ -4013,6 +4042,30 @@ export default function PracticePage() {
                           <span>0m</span>
                           <span>8h</span>
                         </div>
+                      </div>
+
+                      <div>
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-gray-700">Remind me to open the app</p>
+                          {(weeklyPlan[selectedDay]?.alertTime) && (
+                            <button
+                              type="button"
+                              onClick={() => updateAlertTime(selectedDay, "")}
+                              className="text-[11px] font-semibold text-stone-500"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="time"
+                          value={weeklyPlan[selectedDay]?.alertTime || ""}
+                          onChange={(e) => updateAlertTime(selectedDay, e.target.value)}
+                          className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-900 focus:border-[#014421] focus:outline-none focus:ring-1 focus:ring-[#014421]/30"
+                        />
+                        <p className="mt-1 text-[10px] text-gray-400">
+                          Optional. You’ll get a phone alert at this time on {DAY_NAMES[selectedDay]} (if alerts are enabled).
+                        </p>
                       </div>
 
                       <div>

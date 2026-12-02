@@ -70,6 +70,19 @@ export async function setHomeScreenBadge(unread: number): Promise<void> {
   }
 }
 
+/** Clear home-screen badge + dismiss OS notification cards. */
+export async function clearHomeScreenAlerts(): Promise<void> {
+  await setHomeScreenBadge(0);
+  try {
+    const reg = await navigator.serviceWorker.ready.catch(() => null);
+    reg?.active?.postMessage({ type: "clear-notifications" });
+    const notes = await reg?.getNotifications?.();
+    if (notes) for (const n of notes) n.close();
+  } catch {
+    /* ignore */
+  }
+}
+
 export async function subscribeToPush(): Promise<PushSubscribeResult> {
   if (!pushSupported()) return { ok: false, reason: "unsupported", message: "This browser doesn’t support phone alerts." };
   const publicKey = await fetchVapidPublicKey();
