@@ -17,7 +17,7 @@ export default function AppFrame({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const isBooking = pathname.startsWith("/book");
+  const isBooking = pathname.startsWith("/book") || pathname.startsWith("/newsletter");
 
   useEffect(() => {
     void registerPushWorker();
@@ -31,6 +31,32 @@ export default function AppFrame({
     navigator.serviceWorker.addEventListener("message", onMessage);
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
   }, [router]);
+
+  // Hobby Vercel has no frequent cron — flush due practice reminders while the app is open.
+  useEffect(() => {
+    let cancelled = false;
+    const flush = async () => {
+      try {
+        const { notificationAuthHeaders } = await import("@/lib/notificationAuthClient");
+        const headers = await notificationAuthHeaders();
+        if (!("Authorization" in (headers as Record<string, string>))) return;
+        await fetch("/api/practice/reminders/flush", { method: "POST", headers });
+      } catch {
+        /* ignore */
+      }
+    };
+    const onVis = () => {
+      if (!cancelled && document.visibilityState === "visible") void flush();
+    };
+    void flush();
+    const t = window.setInterval(() => void flush(), 5 * 60_000);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      cancelled = true;
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
 
   if (isBooking) {
     return <div className="min-h-screen w-full bg-[#f7f8f7]">{children}</div>;

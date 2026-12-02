@@ -1,0 +1,23 @@
+# Hobby Vercel only allows 1 cron/day — use GitHub Actions for ~15 min practice reminder checks.
+name: Practice reminders
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  flush:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger reminder flush
+        env:
+          CRON_URL: ${{ secrets.PRACTICE_REMINDERS_CRON_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_URL" ]; then
+            echo "Set repo secret PRACTICE_REMINDERS_CRON_URL to https://YOUR_DOMAIN/api/cron/practice-reminders"
+            exit 0
+          fi
+          curl -fsS -X GET "$CRON_URL" \
+            -H "Authorization: Bearer ${CRON_SECRET}"

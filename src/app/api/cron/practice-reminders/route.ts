@@ -23,7 +23,8 @@ export async function GET(req: Request) {
   if (!db) return NextResponse.json({ error: "Server misconfigured" }, { status: 500 });
 
   const now = new Date();
-  const windowStart = new Date(now.getTime() - 20 * 60_000).toISOString();
+  // Look back 25 minutes so a 15-min GitHub Actions ping doesn't miss a slot.
+  const windowStart = new Date(now.getTime() - 25 * 60_000).toISOString();
   const windowEnd = now.toISOString();
 
   const { data, error } = await db
