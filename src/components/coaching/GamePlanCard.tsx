@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Camera, ClipboardList, Loader2, Plus, SwitchCamera, Video, X } from "lucide-react";
+import { Camera, ClipboardList, Loader2, Plus, Scissors, SwitchCamera, Video, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
   MAX_VIDEOS_PER_POST,
@@ -16,6 +16,7 @@ import {
   type CoachingVideoRef,
 } from "@/lib/coachingFeed";
 import { GamePlanRow, lessonDate } from "@/components/coaching/CoachingPostCard";
+import { GamePlanVideoTrim } from "@/components/coaching/GamePlanVideoTrim";
 import {
   openGamePlanCamera,
   recorderSupported,
@@ -34,7 +35,7 @@ function sizeLabel(bytes: number): string {
     : `${Math.max(1, Math.round(bytes / 1024 / 1024))} MB`;
 }
 
-/** In-app recorder: wide scene, no phone subject-lock, ~1080p bitrate. */
+/** In-app recorder: wide scene, no phone subject-lock, ~1080p bitrate. Then optional trim. */
 function GamePlanRecorder({
   onCaptured,
   onClose,
@@ -42,6 +43,7 @@ function GamePlanRecorder({
   onCaptured: (file: File) => void;
   onClose: () => void;
 }) {
+  const [trimFile, setTrimFile] = useState<File | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<GamePlanRecorderHandle | null>(null);
@@ -122,13 +124,29 @@ function GamePlanRecorder({
       recorderRef.current = null;
       setRecording(false);
       stopTracks();
-      onCaptured(file);
-      onClose();
+      setBusy(false);
+      setTrimFile(file);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save the recording.");
       setBusy(false);
     }
   };
+
+  if (trimFile) {
+    return (
+      <GamePlanVideoTrim
+        file={trimFile}
+        onCancel={() => {
+          setTrimFile(null);
+          onClose();
+        }}
+        onDone={(next) => {
+          onCaptured(next);
+          onClose();
+        }}
+      />
+    );
+  }
 
   const cancel = () => {
     if (recording && recorderRef.current) {
@@ -246,6 +264,7 @@ function GamePlanForm({
   const [error, setError] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [canRecord, setCanRecord] = useState(false);
+  const [trimTarget, setTrimTarget] = useState<{ file: File; replaceIndex: number | null } | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const limit = maxVideoBytes(true);
   useWakeLock(sending);
@@ -254,22 +273,36 @@ function GamePlanForm({
     setCanRecord(recorderSupported());
   }, []);
 
+  const addVideo = (file: File, replaceIndex: number | null = null) => {
+    if (file.size > limit) {
+      setError(`Recording is too large (max ${formatVideoLimit(limit)}).`);
+      return;
+    }
+    setError(null);
+    setVideos((prev) => {
+      if (replaceIndex != null && replaceIndex >= 0 && replaceIndex < prev.length) {
+        const next = [...prev];
+        next[replaceIndex] = file;
+        return next;
+      }
+      return [...prev, file].slice(0, MAX_VIDEOS_PER_POST);
+    });
+  };
+
   const pick = (files: FileList | null) => {
     if (!files) return;
     const picked = [...files];
     const ok = picked.filter((f) => isLikelyVideoFile(f) && f.size <= limit);
     if (ok.length < picked.length) setError(`Some files were skipped: videos only, up to ${formatVideoLimit(limit)} each.`);
     else setError(null);
-    setVideos((prev) => [...prev, ...ok].slice(0, MAX_VIDEOS_PER_POST));
+    // First picked file opens trim; extras are added as-is.
+    const [first, ...rest] = ok;
+    if (first) setTrimTarget({ file: first, replaceIndex: null });
+    if (rest.length) setVideos((prev) => [...prev, ...rest].slice(0, MAX_VIDEOS_PER_POST));
   };
 
   const addRecorded = (file: File) => {
-    if (file.size > limit) {
-      setError(`Recording is too large (max ${formatVideoLimit(limit)}).`);
-      return;
-    }
-    setError(null);
-    setVideos((prev) => [...prev, file].slice(0, MAX_VIDEOS_PER_POST));
+    addVideo(file);
   };
 
   const post = async () => {
@@ -335,6 +368,22 @@ function GamePlanForm({
       {recording && (
         <GamePlanRecorder onCaptured={addRecorded} onClose={() => setRecording(false)} />
       )}
+      {trimTarget && (
+        <GamePlanVideoTrim
+          file={trimTarget.file}
+          onCancel={() => {
+            // New file cancelled before add — drop it; replace cancel keeps original.
+            if (trimTarget.replaceIndex == null) {
+              /* nothing queued yet */
+            }
+            setTrimTarget(null);
+          }}
+          onDone={(next) => {
+            addVideo(next, trimTarget.replaceIndex);
+            setTrimTarget(null);
+          }}
+        />
+      )}
       {videos.length === 0 ? (
         <div className="space-y-2">
           {canRecord && (
@@ -382,14 +431,25 @@ function GamePlanForm({
                   : sizeLabel(f.size)}
               </span>
               {!sending && (
-                <button
-                  type="button"
-                  onClick={() => setVideos((prev) => prev.filter((_, j) => j !== i))}
-                  className="rounded-full p-1 text-stone-400 hover:bg-stone-200 hover:text-stone-700"
-                  aria-label={`Remove ${f.name}`}
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setTrimTarget({ file: f, replaceIndex: i })}
+                    className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-1 text-[11px] font-semibold text-[#014421] hover:bg-[#014421]/10"
+                    aria-label={`Trim ${f.name}`}
+                  >
+                    <Scissors className="h-3.5 w-3.5" aria-hidden />
+                    Trim
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVideos((prev) => prev.filter((_, j) => j !== i))}
+                    className="rounded-full p-1 text-stone-400 hover:bg-stone-200 hover:text-stone-700"
+                    aria-label={`Remove ${f.name}`}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                </>
               )}
             </li>
           ))}
