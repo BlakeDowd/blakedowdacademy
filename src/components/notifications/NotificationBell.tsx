@@ -15,18 +15,27 @@ export function NotificationBell() {
   const [unread, setUnread] = useState(0);
   const [panelStyle, setPanelStyle] = useState<CSSProperties>({});
   const btnRef = useRef<HTMLButtonElement>(null);
+  const loadGen = useRef(0);
+  const clearedGen = useRef(0);
   const { state: pushState, busy, enable, refresh: refreshPushState } = usePushOptIn();
 
   const load = useCallback(async () => {
     if (!user?.id) return;
+    const gen = ++loadGen.current;
     try {
       const { notificationAuthHeaders } = await import("@/lib/notificationAuthClient");
       const res = await fetch("/api/notifications/list", { headers: await notificationAuthHeaders() });
       if (!res.ok) return;
       const data = (await res.json()) as { notifications: AppNotification[]; unread: number };
+      if (gen !== loadGen.current) return;
       const nextUnread = data.unread ?? 0;
       setItems(data.notifications ?? []);
       setUnread(nextUnread);
+      // Don't let a stale GET restore the home-screen badge after we just cleared it.
+      if (clearedGen.current > 0 && nextUnread > 0 && gen < clearedGen.current + 3) {
+        await clearHomeScreenAlerts();
+        return;
+      }
       void setHomeScreenBadge(nextUnread);
     } catch {
       /* ignore */
@@ -34,19 +43,22 @@ export function NotificationBell() {
   }, [user?.id]);
 
   const markAllRead = useCallback(async () => {
-    if (!user?.id) return;
+    if (!user?.id) return false;
     try {
       const { notificationAuthHeaders } = await import("@/lib/notificationAuthClient");
-      await fetch("/api/notifications/list", {
+      const res = await fetch("/api/notifications/list", {
         method: "PATCH",
         headers: await notificationAuthHeaders(),
         body: JSON.stringify({ all: true }),
       });
+      if (!res.ok) return false;
+      clearedGen.current = ++loadGen.current;
       setUnread(0);
       setItems((prev) => prev.map((n) => ({ ...n, readAt: n.readAt || new Date().toISOString() })));
       await clearHomeScreenAlerts();
+      return true;
     } catch {
-      /* ignore */
+      return false;
     }
   }, [user?.id]);
 
@@ -62,8 +74,7 @@ export function NotificationBell() {
     const onSw = (event: MessageEvent) => {
       const data = event.data as { type?: string; clearBadge?: boolean } | undefined;
       if (data?.type === "notification-click") {
-        void markAllRead();
-        void load();
+        void markAllRead().then(() => void load());
         return;
       }
       if (data?.type === "notifications-updated") void load();
@@ -86,8 +97,10 @@ export function NotificationBell() {
   useEffect(() => {
     if (!open) return;
     void refreshPushState();
-    // Opening the inbox = you've looked — clear home-screen badge.
-    void markAllRead().then(() => void load());
+    // Opening the inbox = you've looked — clear home-screen badge + mark read.
+    void markAllRead().then((ok) => {
+      if (ok) void load();
+    });
   }, [open, load, markAllRead, refreshPushState]);
 
   const placePanel = useCallback(() => {

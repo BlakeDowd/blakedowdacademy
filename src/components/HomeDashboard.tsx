@@ -40,6 +40,7 @@ import {
   GraduationCap,
   BookHeart,
   Dumbbell,
+  ListChecks,
 } from "lucide-react";
 import { AddToHomeScreenGuide } from "@/components/AddToHomeScreenGuide";
 import { InstallAppPrompt } from "@/components/InstallAppPrompt";
@@ -831,7 +832,7 @@ export default function HomeDashboard() {
             >
               <span>
                 <span className="block text-sm font-bold text-stone-900">More tools</span>
-                <span className="block text-xs text-stone-500">Year calendar, library, caddie, tempo and more</span>
+                <span className="block text-xs text-stone-500">Habits, year calendar, library, caddie and more</span>
               </span>
               <ChevronDown
                 className={`h-5 w-5 shrink-0 text-stone-400 transition-transform ${moreToolsOpen ? 'rotate-180' : ''}`}
@@ -846,6 +847,7 @@ export default function HomeDashboard() {
                     {
                       title: 'Practice',
                       items: [
+                        { label: 'Habit Tracker', icon: ListChecks, href: '/habits' },
                         { label: 'Year Calendar', icon: Calendar, href: '/practice/year-calendar' },
                         { label: 'Drill Library', icon: BookOpen, href: '/practice?plan=library' },
                         { label: 'Fuel Planner', icon: Apple, href: '/practice?plan=fuel' },

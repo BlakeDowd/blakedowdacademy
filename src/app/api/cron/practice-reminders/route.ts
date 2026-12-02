@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { flushHabitReminders } from "@/lib/habitReminders";
 import { deliverNotification } from "@/lib/notificationsServer";
 import { createServiceRoleSupabase } from "@/lib/supabaseServiceRole";
 
@@ -15,7 +16,7 @@ function authorized(req: Request): boolean {
   return url.searchParams.get("secret") === secret;
 }
 
-/** Due practice reminders → inbox + Web Push. Call from Vercel Cron. */
+/** Due practice + habit reminders → inbox + Web Push. Call from GitHub Actions / cron. */
 export async function GET(req: Request) {
   if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -35,31 +36,44 @@ export async function GET(req: Request) {
     .lte("alert_at", windowEnd)
     .limit(100);
 
+  let practiceSent = 0;
+  let practiceChecked = 0;
+  let practiceSetup = false;
+
   if (error) {
     const missing = /practice_reminders|schema cache|does not exist/i.test(error.message);
-    if (missing) return NextResponse.json({ ok: true, sent: 0, setupRequired: true });
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
-  let sent = 0;
-  for (const row of data ?? []) {
-    const result = await deliverNotification({
-      userId: row.user_id as string,
-      kind: "system",
-      title: (row.title as string) || "Time to practice",
-      body: (row.body as string) || "Open the app and start today’s session.",
-      href: (row.href as string) || "/practice",
-    });
-    if (result.ok) {
-      sent += 1;
-      await db
-        .from("practice_reminders")
-        .update({ sent_at: new Date().toISOString() })
-        .eq("id", row.id);
+    if (missing) practiceSetup = true;
+    else return NextResponse.json({ error: error.message }, { status: 500 });
+  } else {
+    practiceChecked = (data ?? []).length;
+    for (const row of data ?? []) {
+      const result = await deliverNotification({
+        userId: row.user_id as string,
+        kind: "system",
+        title: (row.title as string) || "Time to practice",
+        body: (row.body as string) || "Open the app and start today’s session.",
+        href: (row.href as string) || "/practice",
+      });
+      if (result.ok) {
+        practiceSent += 1;
+        await db
+          .from("practice_reminders")
+          .update({ sent_at: new Date().toISOString() })
+          .eq("id", row.id);
+      }
     }
   }
 
-  return NextResponse.json({ ok: true, sent, checked: (data ?? []).length });
+  // Same cron also nudges unfinished habits past their remind time.
+  const habits = await flushHabitReminders({ lookbackMinutes: 25 });
+
+  return NextResponse.json({
+    ok: true,
+    sent: practiceSent,
+    checked: practiceChecked,
+    setupRequired: practiceSetup || habits.setupRequired,
+    habits: { sent: habits.sent, checked: habits.checked },
+  });
 }
 
 export async function POST(req: Request) {

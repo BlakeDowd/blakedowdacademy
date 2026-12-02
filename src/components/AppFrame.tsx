@@ -32,7 +32,7 @@ export default function AppFrame({
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
   }, [router]);
 
-  // Hobby Vercel has no frequent cron — flush due practice reminders while the app is open.
+  // Hobby Vercel has no frequent cron — flush due reminders while the app is open.
   useEffect(() => {
     let cancelled = false;
     const flush = async () => {
@@ -40,7 +40,10 @@ export default function AppFrame({
         const { notificationAuthHeaders } = await import("@/lib/notificationAuthClient");
         const headers = await notificationAuthHeaders();
         if (!("Authorization" in (headers as Record<string, string>))) return;
-        await fetch("/api/practice/reminders/flush", { method: "POST", headers });
+        await Promise.all([
+          fetch("/api/practice/reminders/flush", { method: "POST", headers }),
+          fetch("/api/habits/flush", { method: "POST", headers }),
+        ]);
       } catch {
         /* ignore */
       }

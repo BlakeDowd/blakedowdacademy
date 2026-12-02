@@ -1,4 +1,4 @@
-/* Blake Dowd Golf — Web Push + home-screen app badge (v3) */
+/* Blake Dowd Golf — Web Push + home-screen app badge (v4) */
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
