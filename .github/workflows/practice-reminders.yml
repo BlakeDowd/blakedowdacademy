@@ -1,4 +1,4 @@
-# Hobby Vercel only allows 1 cron/day — use GitHub Actions for ~15 min practice reminder checks.
+# Hobby Vercel only allows 1 cron/day — use GitHub Actions for ~15 min practice + habit reminder checks.
 name: Practice reminders
 
 on:
@@ -15,9 +15,34 @@ jobs:
           CRON_URL: ${{ secrets.PRACTICE_REMINDERS_CRON_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          if [ -z "$CRON_URL" ]; then
-            echo "Set repo secret PRACTICE_REMINDERS_CRON_URL to https://YOUR_DOMAIN/api/cron/practice-reminders"
-            exit 0
+          set -euo pipefail
+
+          if [ -z "${CRON_URL:-}" ]; then
+            echo "Missing secret PRACTICE_REMINDERS_CRON_URL"
+            echo "Set it to: https://blakedowdacademy.vercel.app/api/cron/practice-reminders"
+            exit 1
           fi
-          curl -fsS -X GET "$CRON_URL" \
-            -H "Authorization: Bearer ${CRON_SECRET}"
+
+          if [ -z "${CRON_SECRET:-}" ]; then
+            echo "Missing secret CRON_SECRET"
+            echo "Use the same value as CRON_SECRET on Vercel."
+            exit 1
+          fi
+
+          echo "Calling $CRON_URL"
+          code=$(curl -sS -o /tmp/cron-body.txt -w "%{http_code}" -X GET "$CRON_URL" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Accept: application/json" || true)
+          echo "HTTP $code"
+          cat /tmp/cron-body.txt || true
+          echo
+
+          if [ "$code" != "200" ]; then
+            echo "Reminder flush failed."
+            if [ "$code" = "401" ]; then
+              echo "Unauthorized — CRON_SECRET in GitHub must match CRON_SECRET on Vercel."
+            fi
+            exit 1
+          fi
+
+          echo "Reminder flush ok."
