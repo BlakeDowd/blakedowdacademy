@@ -23,85 +23,111 @@ type HabitRow = {
 export async function flushHabitReminders(opts?: {
   userId?: string;
   lookbackMinutes?: number;
-}): Promise<{ sent: number; checked: number; setupRequired?: boolean }> {
-  const db = createServiceRoleSupabase();
-  if (!db) return { sent: 0, checked: 0 };
+}): Promise<{ sent: number; checked: number; setupRequired?: boolean; error?: string }> {
+  try {
+    const db = createServiceRoleSupabase();
+    if (!db) return { sent: 0, checked: 0 };
 
-  let query = db
-    .from("habits")
-    .select("id, user_id, title, remind_time, timezone, days_of_week")
-    .eq("active", true)
-    .not("remind_time", "is", null)
-    .limit(200);
+    let query = db
+      .from("habits")
+      .select("id, user_id, title, remind_time, timezone, days_of_week")
+      .eq("active", true)
+      .not("remind_time", "is", null)
+      .limit(200);
 
-  if (opts?.userId) query = query.eq("user_id", opts.userId);
+    if (opts?.userId) query = query.eq("user_id", opts.userId);
 
-  const { data, error } = await query;
-  if (error) {
-    const missing = /habits|schema cache|does not exist/i.test(error.message);
-    if (missing) return { sent: 0, checked: 0, setupRequired: true };
-    console.warn("[habits] flush query", error.message);
-    return { sent: 0, checked: 0 };
-  }
+    const { data, error } = await query;
+    if (error) {
+      const missing = /habits|schema cache|does not exist/i.test(error.message);
+      if (missing) return { sent: 0, checked: 0, setupRequired: true };
+      console.warn("[habits] flush query", error.message);
+      return { sent: 0, checked: 0, error: error.message };
+    }
 
-  const rows = (data ?? []) as HabitRow[];
-  const lookback = opts?.lookbackMinutes ?? 6 * 60;
-  const now = new Date();
-  let sent = 0;
-  let checked = 0;
+    const rows = (data ?? []) as HabitRow[];
+    if (rows.length === 0) return { sent: 0, checked: 0 };
 
-  for (const habit of rows) {
-    const tz = habit.timezone || "Australia/Sydney";
-    if (!habitDueToday(habit.days_of_week, tz, now)) continue;
+    const lookback = opts?.lookbackMinutes ?? 6 * 60;
+    const now = new Date();
 
-    const remindMin = parseRemindMinutes(habit.remind_time);
-    if (remindMin == null) continue;
+    // Pre-filter by local remind window so we only hit the DB for candidates.
+    const due: { habit: HabitRow; today: string }[] = [];
+    for (const habit of rows) {
+      const tz = habit.timezone || "Australia/Sydney";
+      if (!habitDueToday(habit.days_of_week, tz, now)) continue;
+      const remindMin = parseRemindMinutes(String(habit.remind_time ?? ""));
+      if (remindMin == null) continue;
+      const localMin = localMinutesInTz(tz, now);
+      if (localMin < remindMin) continue;
+      if (localMin > remindMin + lookback) continue;
+      due.push({ habit, today: localDateInTz(tz, now) });
+    }
+    if (due.length === 0) return { sent: 0, checked: 0 };
 
-    const localMin = localMinutesInTz(tz, now);
-    if (localMin < remindMin) continue;
-    if (localMin > remindMin + lookback) continue;
+    const habitIds = due.map((d) => d.habit.id);
+    const days = [...new Set(due.map((d) => d.today))];
 
-    const today = localDateInTz(tz, now);
-    checked += 1;
+    const [{ data: completions }, { data: alreadySent }] = await Promise.all([
+      db
+        .from("habit_completions")
+        .select("habit_id, completed_on")
+        .in("habit_id", habitIds)
+        .in("completed_on", days),
+      db
+        .from("habit_reminder_sends")
+        .select("habit_id, remind_on")
+        .in("habit_id", habitIds)
+        .in("remind_on", days),
+    ]);
 
-    const { data: done } = await db
-      .from("habit_completions")
-      .select("id")
-      .eq("habit_id", habit.id)
-      .eq("completed_on", today)
-      .maybeSingle();
-    if (done) continue;
-
-    const { data: already } = await db
-      .from("habit_reminder_sends")
-      .select("id")
-      .eq("habit_id", habit.id)
-      .eq("remind_on", today)
-      .maybeSingle();
-    if (already) continue;
-
-    const title = "Habit check-in";
-    const body = `Have you completed “${habit.title}” yet?`;
-    const result = await deliverNotification({
-      userId: habit.user_id,
-      kind: "system",
-      title,
-      body,
-      href: "/habits",
-    });
-    if (!result.ok) continue;
-
-    await db.from("habit_reminder_sends").upsert(
-      {
-        habit_id: habit.id,
-        user_id: habit.user_id,
-        remind_on: today,
-        sent_at: now.toISOString(),
-      },
-      { onConflict: "habit_id,remind_on" },
+    const doneKeys = new Set(
+      (completions ?? []).map((row) => `${row.habit_id}:${row.completed_on}`),
     );
-    sent += 1;
-  }
+    const sentKeys = new Set(
+      (alreadySent ?? []).map((row) => `${row.habit_id}:${row.remind_on}`),
+    );
 
-  return { sent, checked };
+    let sent = 0;
+    let checked = 0;
+
+    for (const { habit, today } of due) {
+      checked += 1;
+      const key = `${habit.id}:${today}`;
+      if (doneKeys.has(key) || sentKeys.has(key)) continue;
+
+      const title = "Habit check-in";
+      const body = `Have you completed "${habit.title}" yet?`;
+      const result = await deliverNotification({
+        userId: habit.user_id,
+        kind: "system",
+        title,
+        body,
+        href: "/habits",
+      });
+      if (!result.ok) continue;
+
+      const { error: upsertErr } = await db.from("habit_reminder_sends").upsert(
+        {
+          habit_id: habit.id,
+          user_id: habit.user_id,
+          remind_on: today,
+          sent_at: now.toISOString(),
+        },
+        { onConflict: "habit_id,remind_on" },
+      );
+      if (upsertErr) {
+        console.warn("[habits] reminder send upsert", upsertErr.message);
+        continue;
+      }
+      sentKeys.add(key);
+      sent += 1;
+    }
+
+    return { sent, checked };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "habit flush failed";
+    console.warn("[habits] flush crashed", message);
+    return { sent: 0, checked: 0, error: message };
+  }
 }
