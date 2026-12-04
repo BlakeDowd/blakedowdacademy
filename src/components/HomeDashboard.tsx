@@ -748,6 +748,19 @@ export default function HomeDashboard() {
               <ChevronRight className="h-5 w-5 shrink-0 text-stone-300" aria-hidden />
             </Link>
             <Link
+              href="/dashboard/coach/clinic"
+              className="flex w-full items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3.5 shadow-sm transition-colors hover:bg-stone-50"
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#014421]/10">
+                <GraduationCap className="h-5 w-5 text-[#014421]" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-base font-bold text-stone-900">Junior clinic</span>
+                <span className="block truncate text-xs text-stone-500">Thursday roll, then email the club</span>
+              </span>
+              <ChevronRight className="h-5 w-5 shrink-0 text-stone-300" aria-hidden />
+            </Link>
+            <Link
               href="/dashboard/coach"
               className="flex w-full items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3.5 shadow-sm transition-colors hover:bg-stone-50"
             >

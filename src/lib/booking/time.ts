@@ -71,6 +71,12 @@ export function zonedToUtc(
   return new Date(utc);
 }
 
+export function addWeeks(start: Date, weeks: number, timeZone = BOOKING_TZ) {
+  const parts = partsInZone(start, timeZone);
+  const next = addDays(parts.year, parts.month, parts.day, weeks * 7);
+  return zonedToUtc(next.year, next.month, next.day, parts.hour, parts.minute, timeZone);
+}
+
 export function addDays(year: number, month: number, day: number, days: number) {
   const utc = new Date(Date.UTC(year, month - 1, day + days));
   return {
@@ -125,6 +131,35 @@ export function formatWhen(date: Date, timeZone = BOOKING_TZ) {
 export function todayInZone(now = new Date(), timeZone = BOOKING_TZ) {
   const parts = partsInZone(now, timeZone);
   return { year: parts.year, month: parts.month, day: parts.day };
+}
+
+/** Thursday of the Monday–Sunday week that contains this date. */
+export function thursdayOfWeek(parts: { year: number; month: number; day: number }, timeZone = BOOKING_TZ) {
+  const noon = zonedToUtc(parts.year, parts.month, parts.day, 12, 0, timeZone);
+  const weekday = partsInZone(noon, timeZone).weekday;
+  const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
+  return addDays(parts.year, parts.month, parts.day, mondayOffset + 3);
+}
+
+/** The Thursday clinic, 4–5 pm. This Thursday until 5 pm, otherwise the next one. */
+export function nextClinicStart(now = new Date(), timeZone = BOOKING_TZ) {
+  const parts = partsInZone(now, timeZone);
+  let thursday = thursdayOfWeek(parts, timeZone);
+  const end = zonedToUtc(thursday.year, thursday.month, thursday.day, 17, 0, timeZone);
+  if (now.getTime() > end.getTime()) thursday = addDays(thursday.year, thursday.month, thursday.day, 7);
+  const at = zonedToUtc(thursday.year, thursday.month, thursday.day, 16, 0, timeZone);
+  return { at, label: `${formatDay(at, timeZone)} · 4–5 pm` };
+}
+
+/** Club scholarship year: 1 September through 31 August. */
+export function scholarshipYear(now = new Date(), timeZone = BOOKING_TZ) {
+  const parts = partsInZone(now, timeZone);
+  const startYear = parts.month >= 9 ? parts.year : parts.year - 1;
+  return {
+    label: `1 Sep ${startYear} – 31 Aug ${startYear + 1}`,
+    start: zonedToUtc(startYear, 9, 1, 0, 0, timeZone).toISOString(),
+    end: zonedToUtc(startYear + 1, 9, 1, 0, 0, timeZone).toISOString(),
+  };
 }
 
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

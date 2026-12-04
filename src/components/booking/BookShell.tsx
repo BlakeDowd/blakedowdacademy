@@ -19,9 +19,10 @@ export function BookShell({
           <a href="https://blakedowdgolf.com.au/" className="text-sm font-semibold tracking-tight">
             Blake Dowd Golf
           </a>
-          <a href="tel:+61421409662" className="text-sm text-[#5d6b64]">
-            0421 409 662
-          </a>
+          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-sm text-[#5d6b64]">
+            <a href="tel:+61421409662">0421 409 662</a>
+            <a href="mailto:bdowd@pgamember.org.au">bdowd@pgamember.org.au</a>
+          </div>
         </div>
       </header>
       <main className="mx-auto w-full max-w-3xl px-5 py-8 pb-24">
