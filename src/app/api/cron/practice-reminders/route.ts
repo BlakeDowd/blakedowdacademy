@@ -6,20 +6,53 @@ import { createServiceRoleSupabase } from "@/lib/supabaseServiceRole";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
+function cronSecret(): string {
+  return process.env.CRON_SECRET?.trim() || process.env.PRACTICE_REMINDERS_SECRET?.trim() || "";
+}
+
+function bearerToken(req: Request): string {
+  const header = req.headers.get("authorization") || "";
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match?.[1]?.trim() || "";
+}
+
 function authorized(req: Request): boolean {
   // Vercel Cron sets this header on scheduled invocations.
   if (req.headers.get("x-vercel-cron") === "1") return true;
-  const secret = process.env.CRON_SECRET?.trim();
+  const secret = cronSecret();
+  // Production must have a secret. Without it GitHub Actions always gets 401.
   if (!secret) return process.env.NODE_ENV !== "production";
-  const header = req.headers.get("authorization");
-  if (header === `Bearer ${secret}`) return true;
+  if (bearerToken(req) === secret) return true;
+  const headerSecret = req.headers.get("x-cron-secret")?.trim();
+  if (headerSecret && headerSecret === secret) return true;
   const url = new URL(req.url);
-  return url.searchParams.get("secret") === secret;
+  return (url.searchParams.get("secret") || "").trim() === secret;
 }
 
 /** Due practice + habit reminders → inbox + Web Push. Call from GitHub Actions / cron. */
 export async function GET(req: Request) {
-  if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const url = new URL(req.url);
+  if (url.searchParams.get("status") === "1") {
+    return NextResponse.json({
+      ok: true,
+      cronReady: Boolean(cronSecret()),
+      hint: cronSecret()
+        ? "Vercel has CRON_SECRET. GitHub CRON_SECRET must match it exactly."
+        : "Add CRON_SECRET on Vercel, then Redeploy. GitHub must use the same value.",
+    });
+  }
+  if (!authorized(req)) {
+    return NextResponse.json(
+      {
+        error: "Unauthorized",
+        cronReady: Boolean(cronSecret()),
+        hint: cronSecret()
+          ? "CRON_SECRET on GitHub does not match Vercel."
+          : "CRON_SECRET is not set on Vercel. Add it, then Redeploy.",
+      },
+      { status: 401 },
+    );
+  }
 
   try {
     const db = createServiceRoleSupabase();

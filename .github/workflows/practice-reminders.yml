@@ -17,30 +17,42 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ -z "${CRON_URL:-}" ]; then
-            echo "Missing secret PRACTICE_REMINDERS_CRON_URL"
-            echo "Set it to: https://blakedowdacademy.vercel.app/api/cron/practice-reminders"
+          URL="${CRON_URL:-https://blakedowdacademy.vercel.app/api/cron/practice-reminders}"
+          URL="$(printf '%s' "$URL" | tr -d '\r\n' | sed 's/[[:space:]]*$//')"
+          SECRET="$(printf '%s' "${CRON_SECRET:-}" | tr -d '\r\n' | sed 's/[[:space:]]*$//')"
+
+          echo "Checking cron status…"
+          status_body=$(curl -sS "${URL}?status=1" || true)
+          echo "$status_body"
+
+          if [ -z "$SECRET" ]; then
+            echo "Missing GitHub secret CRON_SECRET"
             exit 1
           fi
 
-          if [ -z "${CRON_SECRET:-}" ]; then
-            echo "Missing secret CRON_SECRET"
-            echo "Use the same value as CRON_SECRET on Vercel."
-            exit 1
-          fi
-
-          echo "Calling $CRON_URL"
-          code=$(curl -sS -o /tmp/cron-body.txt -w "%{http_code}" -X GET "$CRON_URL" \
-            -H "Authorization: Bearer ${CRON_SECRET}" \
+          echo "Calling $URL"
+          code=$(curl -sS -o /tmp/cron-body.txt -w "%{http_code}" -X GET "$URL" \
+            -H "Authorization: Bearer ${SECRET}" \
+            -H "x-cron-secret: ${SECRET}" \
             -H "Accept: application/json" || true)
           echo "HTTP $code"
           cat /tmp/cron-body.txt || true
           echo
 
           if [ "$code" != "200" ]; then
+            # Retry once with the secret as a query param (some proxies strip Authorization).
+            code=$(curl -sS -o /tmp/cron-body.txt -w "%{http_code}" -G "$URL" \
+              --data-urlencode "secret=${SECRET}" \
+              -H "Accept: application/json" || true)
+            echo "Retry HTTP $code"
+            cat /tmp/cron-body.txt || true
+            echo
+          fi
+
+          if [ "$code" != "200" ]; then
             echo "Reminder flush failed."
             if [ "$code" = "401" ]; then
-              echo "Unauthorized — CRON_SECRET in GitHub must match CRON_SECRET on Vercel."
+              echo "Unauthorized. CRON_SECRET must be set on BOTH GitHub and Vercel, with the exact same value, then Redeploy Vercel."
             fi
             exit 1
           fi
