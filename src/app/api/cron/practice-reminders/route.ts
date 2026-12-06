@@ -60,8 +60,8 @@ export async function GET(req: Request) {
     if (!db) return NextResponse.json({ error: "Server misconfigured" }, { status: 500 });
 
     const now = new Date();
-    // Look back 25 minutes so a 15-min GitHub Actions ping doesn't miss a slot.
-    const windowStart = new Date(now.getTime() - 25 * 60_000).toISOString();
+    // GitHub's free schedule often skips hours, so catch unsent alerts from today.
+    const windowStart = new Date(now.getTime() - 18 * 60 * 60_000).toISOString();
     const windowEnd = now.toISOString();
 
     let practiceSent = 0;
@@ -106,7 +106,7 @@ export async function GET(req: Request) {
     }
 
     // Same cron also nudges unfinished habits past their remind time.
-    const habits = await flushHabitReminders({ lookbackMinutes: 25 });
+    const habits = await flushHabitReminders({ lookbackMinutes: 18 * 60 });
 
     return NextResponse.json({
       ok: true,

@@ -1,10 +1,17 @@
-# Hobby Vercel only allows 1 cron/day — use GitHub Actions for ~15 min practice + habit reminder checks.
+# Hobby Vercel only allows 1 cron/day — use GitHub Actions for practice + habit reminder checks.
 name: Practice reminders
 
 on:
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/practice-reminders.yml"
+      - "src/app/api/cron/practice-reminders/**"
+      - "src/lib/habitReminders.ts"
+      - "src/lib/notificationsServer.ts"
 
 jobs:
   flush:
@@ -17,43 +24,56 @@ jobs:
         run: |
           set -euo pipefail
 
-          URL="${CRON_URL:-https://blakedowdacademy.vercel.app/api/cron/practice-reminders}"
-          URL="$(printf '%s' "$URL" | tr -d '\r\n' | sed 's/[[:space:]]*$//')"
+          ACADEMY="https://blakedowdacademy.vercel.app/api/cron/practice-reminders"
+          CUSTOM="$(printf '%s' "${CRON_URL:-}" | tr -d '\r\n' | sed 's/[[:space:]]*$//')"
           SECRET="$(printf '%s' "${CRON_SECRET:-}" | tr -d '\r\n' | sed 's/[[:space:]]*$//')"
 
-          echo "Checking cron status…"
-          status_body=$(curl -sS "${URL}?status=1" || true)
-          echo "$status_body"
+          call_flush() {
+            local url="$1"
+            echo "Checking $url status…" >&2
+            status_body=$(curl -sS "${url}?status=1" || true)
+            echo "$status_body" >&2
 
-          echo "Calling $URL"
-          if [ -n "$SECRET" ]; then
-            code=$(curl -sS -o /tmp/cron-body.txt -w "%{http_code}" -X GET "$URL" \
-              -H "Authorization: Bearer ${SECRET}" \
-              -H "x-cron-secret: ${SECRET}" \
-              -H "Accept: application/json" || true)
-          else
-            echo "No GitHub CRON_SECRET — calling flush without auth."
-            code=$(curl -sS -o /tmp/cron-body.txt -w "%{http_code}" -X GET "$URL" \
-              -H "Accept: application/json" || true)
+            echo "Calling $url" >&2
+            if [ -n "$SECRET" ]; then
+              code=$(curl -sS -o /tmp/cron-body.txt -w "%{http_code}" -X GET "$url" \
+                -H "Authorization: Bearer ${SECRET}" \
+                -H "x-cron-secret: ${SECRET}" \
+                -H "Accept: application/json" || true)
+            else
+              echo "No GitHub CRON_SECRET — calling flush without auth." >&2
+              code=$(curl -sS -o /tmp/cron-body.txt -w "%{http_code}" -X GET "$url" \
+                -H "Accept: application/json" || true)
+            fi
+            echo "HTTP $code" >&2
+            cat /tmp/cron-body.txt >&2 || true
+            echo >&2
+
+            if [ "$code" != "200" ] && [ -n "$SECRET" ]; then
+              code=$(curl -sS -o /tmp/cron-body.txt -w "%{http_code}" -G "$url" \
+                --data-urlencode "secret=${SECRET}" \
+                -H "Accept: application/json" || true)
+              echo "Retry HTTP $code" >&2
+              cat /tmp/cron-body.txt >&2 || true
+              echo >&2
+            fi
+            printf '%s' "$code"
+          }
+
+          # Students use the live academy app. A second Vercel project can 401/500
+          # even when this URL is healthy, so academy success is what counts.
+          academy_code=$(call_flush "$ACADEMY")
+          echo "Academy flush HTTP $academy_code"
+
+          if [ -n "$CUSTOM" ] && [ "$CUSTOM" != "$ACADEMY" ]; then
+            custom_code=$(call_flush "$CUSTOM" || true)
+            echo "Custom cron URL HTTP ${custom_code:-none}"
           fi
-          echo "HTTP $code"
-          cat /tmp/cron-body.txt || true
-          echo
 
-          if [ "$code" != "200" ]; then
-            # Retry once with the secret as a query param (some proxies strip Authorization).
-            code=$(curl -sS -o /tmp/cron-body.txt -w "%{http_code}" -G "$URL" \
-              --data-urlencode "secret=${SECRET}" \
-              -H "Accept: application/json" || true)
-            echo "Retry HTTP $code"
-            cat /tmp/cron-body.txt || true
-            echo
-          fi
-
-          if [ "$code" != "200" ]; then
+          if [ "$academy_code" != "200" ]; then
             echo "Reminder flush failed."
-            if [ "$code" = "401" ]; then
-              echo "Unauthorized. CRON_SECRET must be set on BOTH GitHub and Vercel, with the exact same value, then Redeploy Vercel."
+            if [ "$academy_code" = "401" ]; then
+              echo "Unauthorized on the live academy app."
             fi
             exit 1
           fi
