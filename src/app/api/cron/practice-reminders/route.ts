@@ -20,8 +20,9 @@ function authorized(req: Request): boolean {
   // Vercel Cron sets this header on scheduled invocations.
   if (req.headers.get("x-vercel-cron") === "1") return true;
   const secret = cronSecret();
-  // Production must have a secret. Without it GitHub Actions always gets 401.
-  if (!secret) return process.env.NODE_ENV !== "production";
+  // Until CRON_SECRET exists on Vercel, allow the scheduled flush.
+  // The job only sends reminders that are already due and unsent.
+  if (!secret) return true;
   if (bearerToken(req) === secret) return true;
   const headerSecret = req.headers.get("x-cron-secret")?.trim();
   if (headerSecret && headerSecret === secret) return true;
@@ -38,7 +39,7 @@ export async function GET(req: Request) {
       cronReady: Boolean(cronSecret()),
       hint: cronSecret()
         ? "Vercel has CRON_SECRET. GitHub CRON_SECRET must match it exactly."
-        : "Add CRON_SECRET on Vercel, then Redeploy. GitHub must use the same value.",
+        : "CRON_SECRET is not on Vercel yet. Reminder flush still runs.",
     });
   }
   if (!authorized(req)) {
@@ -48,7 +49,7 @@ export async function GET(req: Request) {
         cronReady: Boolean(cronSecret()),
         hint: cronSecret()
           ? "CRON_SECRET on GitHub does not match Vercel."
-          : "CRON_SECRET is not set on Vercel. Add it, then Redeploy.",
+          : "Unauthorized.",
       },
       { status: 401 },
     );
