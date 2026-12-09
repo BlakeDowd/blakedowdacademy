@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { focusLabel, instagramUrl, leaderText, repeatLabel, tallyFocus } from "@/lib/booking/focus";
 import { addDays, formatTime, partsInZone, todayInZone, ymd, zonedToUtc, BOOKING_TZ } from "@/lib/booking/time";
 
 type Booking = {
@@ -9,6 +11,11 @@ type Booking = {
   endsAt: string;
   status: string;
   note: string | null;
+  focus?: string;
+  repeat?: string;
+  socialHandle?: string;
+  payAtLesson?: boolean;
+  capacity?: number;
   offerName: string;
   customerName: string;
   customerEmail: string;
@@ -251,7 +258,7 @@ function WeekGrid({
                     lesson.id === selectedId ? "bg-[#014421] text-white" : statusClass(lesson.status)
                   }`}
                 >
-                  {formatTime(new Date(lesson.startsAt), timeZone).replace(":00", "").replace(" ", "")}
+                  {weekLabel(lesson, timeZone)}
                 </button>
               ))}
               {dayBlocks.map((block) => (
@@ -283,8 +290,21 @@ function DayList({
   if (lessons.length === 0 && blocks.length === 0) {
     return <p className="mt-4 text-sm text-stone-500">Nothing booked this day.</p>;
   }
+  const groups = groupSessions(lessons);
   return (
-    <ul className="mt-3 space-y-2">
+    <div className="mt-3 space-y-2">
+      {groups.map((group) => (
+        <div key={group.key} className="rounded-xl bg-[#014421]/10 px-3 py-2 text-xs text-[#014421]">
+          <p className="font-semibold">
+            Group · {formatTime(new Date(group.startsAt), timeZone)} · {group.offerName}
+          </p>
+          <p className="mt-0.5">
+            {group.votes.map((vote) => `${vote.label} ${vote.count}`).join(" · ") || "No votes yet."}
+            {group.votes.length ? ` · ${leaderText(group.votes)}` : ""}
+          </p>
+        </div>
+      ))}
+      <ul className="space-y-2">
       {lessons.map((lesson) => (
         <li key={lesson.id}>
           <button
@@ -293,10 +313,13 @@ function DayList({
             className={`w-full rounded-xl px-3 py-2 text-left ${lesson.id === selectedId ? "bg-[#014421] text-white" : statusClass(lesson.status)}`}
           >
             <span className="block text-sm font-semibold">
-              {formatTime(new Date(lesson.startsAt), timeZone)} · {lesson.customerName || "Lesson"}
+              {formatTime(new Date(lesson.startsAt), timeZone)} · {displayName(lesson)}
             </span>
             <span className={`block text-xs ${lesson.id === selectedId ? "text-white/80" : "text-stone-600"}`}>
               {lesson.offerName}
+              {lesson.focus ? ` · ${focusLabel(lesson.focus)}` : ""}
+              {lesson.repeat ? ` · ${repeatLabel(lesson.repeat)}` : ""}
+              {lesson.socialHandle ? ` · ${lesson.socialHandle}` : ""}
               {lesson.status === "held" ? " · waiting for payment" : ""}
               {lesson.status === "noshow" ? " · no-show" : ""}
             </span>
@@ -304,6 +327,7 @@ function DayList({
         </li>
       ))}
     </ul>
+    </div>
   );
 }
 
@@ -318,16 +342,31 @@ function LessonDetail({
   onCancel: (id: string) => void;
   onNoShow: (id: string) => void;
 }) {
+  const showBrief = booking.status === "confirmed" && new Date(booking.endsAt).getTime() > Date.now();
   return (
     <div className="mt-3 rounded-xl border border-stone-200 px-3 py-3">
+      {showBrief ? <LessonBrief bookingId={booking.id} /> : null}
       <p className="text-sm font-semibold text-stone-900">
-        {formatTime(new Date(booking.startsAt), timeZone)}–{formatTime(new Date(booking.endsAt), timeZone)} · {booking.customerName}
+        {formatTime(new Date(booking.startsAt), timeZone)}–{formatTime(new Date(booking.endsAt), timeZone)} · {displayName(booking)}
       </p>
-      <p className="text-sm text-stone-700">{booking.offerName}</p>
+      <p className="text-sm text-stone-700">
+        {booking.offerName}
+        {booking.focus ? ` · ${focusLabel(booking.focus)}` : ""}
+        {booking.repeat ? ` · ${repeatLabel(booking.repeat)}` : ""}
+      </p>
       <p className="text-xs text-stone-500">
         {booking.customerEmail}
         {booking.customerPhone ? ` · ${booking.customerPhone}` : ""}
       </p>
+      {booking.socialHandle ? (
+        <p className="mt-1 text-xs font-semibold text-[#014421]">
+          Social video ·{" "}
+          <a href={instagramUrl(booking.socialHandle)} target="_blank" rel="noreferrer" className="underline">
+            {booking.socialHandle}
+          </a>
+        </p>
+      ) : null}
+      {booking.payAtLesson ? <p className="mt-1 text-xs font-semibold text-stone-700">Pay at the lesson</p> : null}
       {booking.note ? <p className="mt-1 text-xs text-stone-600">{booking.note}</p> : null}
       {booking.newsletter ? <p className="mt-1 text-xs font-semibold text-[#014421]">Newsletter</p> : null}
       {booking.status === "noshow" ? (
@@ -349,6 +388,78 @@ function LessonDetail({
       </div>
     </div>
   );
+}
+
+function LessonBrief({ bookingId }: { bookingId: string }) {
+  const [points, setPoints] = useState<string[] | null>(null);
+
+  useEffect(() => {
+    let cancel = false;
+    setPoints(null);
+    (async () => {
+      const { data } = await createClient().auth.getSession();
+      const headers: Record<string, string> = {};
+      const token = data.session?.access_token;
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(`/api/bookings/brief?booking=${encodeURIComponent(bookingId)}`, { headers });
+      const body = await res.json().catch(() => ({}));
+      if (!cancel && res.ok) setPoints(Array.isArray(body.points) ? body.points : []);
+    })().catch(() => {
+      if (!cancel) setPoints([]);
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [bookingId]);
+
+  return (
+    <div className="mb-3 rounded-xl bg-[#014421]/10 px-3 py-3">
+      <p className="text-xs font-bold uppercase tracking-wide text-[#014421]">Before you start</p>
+      {points === null ? <p className="mt-1 text-xs text-stone-500">Looking up this player…</p> : null}
+      {points && points.length === 0 ? <p className="mt-1 text-xs text-stone-600">No talking points yet.</p> : null}
+      {points && points.length > 0 ? (
+        <ul className="mt-2 space-y-1.5">
+          {points.map((point) => (
+            <li key={point} className="text-sm leading-snug text-stone-800">
+              {point}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function displayName(lesson: { note: string | null; customerName: string }) {
+  const match = lesson.note?.match(/Junior:\s*(.+)/i);
+  const junior = match?.[1]?.split("\n")[0]?.trim();
+  return junior || lesson.customerName || "Lesson";
+}
+
+function weekLabel(lesson: Booking, timeZone: string) {
+  const time = formatTime(new Date(lesson.startsAt), timeZone).replace(":00", "").replace(" ", "");
+  if (lesson.offerName !== "Junior clinic") return time;
+  const first = displayName(lesson).split(" ")[0];
+  return first ? `${time} ${first}` : time;
+}
+
+function groupSessions(lessons: Booking[]) {
+  const buckets = new Map<string, Booking[]>();
+  for (const lesson of lessons) {
+    if (lesson.status !== "confirmed" && lesson.status !== "held") continue;
+    const key = `${lesson.startsAt}|${lesson.offerName}`;
+    const bucket = buckets.get(key) ?? [];
+    bucket.push(lesson);
+    buckets.set(key, bucket);
+  }
+  return [...buckets.entries()]
+    .filter(([, bucket]) => bucket.length > 1 || (bucket[0].capacity ?? 1) > 1)
+    .map(([key, bucket]) => ({
+      key,
+      startsAt: bucket[0].startsAt,
+      offerName: bucket[0].offerName,
+      votes: tallyFocus(bucket.map((lesson) => lesson.focus || "")),
+    }));
 }
 
 function statusClass(status: string) {

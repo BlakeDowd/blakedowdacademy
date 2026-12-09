@@ -117,6 +117,18 @@ export function formatDay(date: Date, timeZone = BOOKING_TZ) {
   }).format(date);
 }
 
+/** Full clinic date for the club email, e.g. Thursday, 3 December 2026. */
+export function formatClinicDay(year: number, month: number, day: number, timeZone = BOOKING_TZ) {
+  const at = zonedToUtc(year, month, day, 16, 0, timeZone);
+  return new Intl.DateTimeFormat("en-AU", {
+    timeZone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(at);
+}
+
 export function formatWhen(date: Date, timeZone = BOOKING_TZ) {
   return new Intl.DateTimeFormat("en-AU", {
     timeZone,

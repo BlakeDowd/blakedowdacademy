@@ -931,7 +931,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       pathname !== "/login" &&
       pathname !== "/reset-password" &&
       !pathname.startsWith("/auth/callback") &&
-      !pathname.startsWith("/join/")
+      !pathname.startsWith("/join/") &&
+      !pathname.startsWith("/preview")
     ) {
       router.push("/login");
     }

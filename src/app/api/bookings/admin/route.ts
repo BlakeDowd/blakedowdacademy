@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { addBlock, loadAgenda, markNoShow, removeBlock, requireCoach, saveSchedule } from "@/lib/booking/admin";
+import { addBlock, importFutureLessons, issueCredits, loadAgenda, markNoShow, removeBlock, removeWait, requireCoach, saveAppointmentType, saveSchedule, voidCredit } from "@/lib/booking/admin";
 import { bookingResponse, publicOrigin } from "@/lib/booking/errors";
 
 export const runtime = "nodejs";
@@ -65,13 +65,50 @@ export async function POST(request: Request) {
       timeZone?: unknown;
       blockId?: unknown;
       bookingId?: unknown;
+      creditId?: unknown;
+      rows?: unknown;
+      slug?: unknown;
+      name?: unknown;
+      description?: unknown;
+      durationMinutes?: unknown;
+      priceDollars?: unknown;
+      capacity?: unknown;
+      listed?: unknown;
+      active?: unknown;
     } | null;
+    if (body?.action === "save-appointment") {
+      const saved = await saveAppointmentType({
+        slug: body.slug ? String(body.slug) : undefined,
+        name: String(body.name ?? ""),
+        description: String(body.description ?? ""),
+        durationMinutes: Number(body.durationMinutes),
+        priceDollars: Number(body.priceDollars),
+        capacity: Number(body.capacity),
+        listed: body.listed !== false,
+        active: body.active !== false,
+      });
+      return NextResponse.json(saved);
+    }
+    if (body?.action === "import-lessons") {
+      return NextResponse.json(await importFutureLessons(body.rows));
+    }
+    if (body?.action === "issue-credits") {
+      return NextResponse.json(await issueCredits(body.rows));
+    }
+    if (body?.action === "void-credit") {
+      await voidCredit(String(body.creditId ?? ""));
+      return NextResponse.json({ ok: true });
+    }
     if (body?.action === "noshow") {
       await markNoShow(String(body.bookingId ?? ""), publicOrigin(request));
       return NextResponse.json({ ok: true });
     }
     if (body?.action === "remove-block") {
       await removeBlock(String(body.blockId ?? ""));
+      return NextResponse.json({ ok: true });
+    }
+    if (body?.action === "remove-wait") {
+      await removeWait(String(body.bookingId ?? ""));
       return NextResponse.json({ ok: true });
     }
     await addBlock({

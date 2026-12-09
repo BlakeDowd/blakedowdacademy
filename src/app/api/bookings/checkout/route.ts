@@ -12,10 +12,17 @@ type Body = {
   email?: unknown;
   phone?: unknown;
   note?: unknown;
+  focus?: unknown;
+  social?: unknown;
+  socialHandle?: unknown;
   creditCode?: unknown;
   recipientName?: unknown;
   recipientEmail?: unknown;
+  recipientNote?: unknown;
   newsletter?: unknown;
+  repeat?: unknown;
+  payByCard?: unknown;
+  policyAccepted?: unknown;
 };
 
 export async function POST(request: Request) {
@@ -36,10 +43,17 @@ export async function POST(request: Request) {
       email,
       phone: String(body?.phone ?? ""),
       note: String(body?.note ?? ""),
+      focus: String(body?.focus ?? ""),
+      social: body?.social === true,
+      socialHandle: String(body?.socialHandle ?? ""),
       creditCode: String(body?.creditCode ?? ""),
       recipientName: String(body?.recipientName ?? ""),
       recipientEmail: String(body?.recipientEmail ?? ""),
+      recipientNote: String(body?.recipientNote ?? "").slice(0, 240),
       newsletter: body?.newsletter === true,
+      repeat: String(body?.repeat ?? ""),
+      payByCard: body?.payByCard === true,
+      policyAccepted: body?.policyAccepted === true,
       origin: publicOrigin(request),
     });
     return NextResponse.json(result);

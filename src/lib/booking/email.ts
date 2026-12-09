@@ -342,12 +342,14 @@ export async function sendWaitlistOpened(input: { name: string; email: string; w
   });
 }
 
-export async function sendClinicReport(to: string, whenLabel: string, text: string) {
-  const club = to.trim().toLowerCase();
+export async function sendClinicReport(to: string | string[], whenLabel: string, text: string) {
+  const clubs = (Array.isArray(to) ? to : [to])
+    .map((item) => item.trim().toLowerCase())
+    .filter((item, index, list) => item.includes("@") && list.indexOf(item) === index);
   const coach = coachInbox().trim().toLowerCase();
   return send({
-    to: [club],
-    bcc: coach && coach !== club ? [coach] : undefined,
+    to: clubs,
+    bcc: coach && !clubs.includes(coach) ? [coach] : undefined,
     replyTo: coachInbox(),
     subject: `Junior clinic · ${whenLabel}`,
     text,

@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   Plus,
+  RefreshCw,
   Timer,
   Trash2,
   Trophy,
@@ -39,7 +40,9 @@ import {
   loadWorkouts,
   newEmptySet,
   pauseWorkoutTimer,
+  nextExerciseAfterRest,
   previousSetForIndex,
+  replaceWorkoutExercise,
   saveActiveWorkout,
   saveBodyWeightKg,
   sessionHasBodyweightExercise,
@@ -96,10 +99,11 @@ function MuscleCategorySlider({
       <button
         type="button"
         onClick={() => step(-1)}
-        className="flex h-9 w-8 shrink-0 items-center justify-center border-r border-[#014421]/12 text-[#014421] active:bg-[#014421]/8"
+        className="inline-flex h-9 shrink-0 items-center gap-0.5 border-r border-[#014421]/12 bg-[#014421]/10 px-2 text-[10px] font-bold uppercase tracking-wide text-[#014421] active:bg-[#014421]/20"
         aria-label="Previous category"
       >
         <ChevronLeft className="h-4 w-4" aria-hidden />
+        Prev
       </button>
       <div
         ref={scrollerRef}
@@ -127,9 +131,10 @@ function MuscleCategorySlider({
       <button
         type="button"
         onClick={() => step(1)}
-        className="flex h-9 w-8 shrink-0 items-center justify-center border-l border-[#014421]/12 text-[#014421] active:bg-[#014421]/8"
+        className="inline-flex h-9 shrink-0 items-center gap-0.5 border-l border-[#014421]/12 bg-[#014421]/10 px-2 text-[10px] font-bold uppercase tracking-wide text-[#014421] active:bg-[#014421]/20"
         aria-label="Next category"
       >
+        Next
         <ChevronRight className="h-4 w-4" aria-hidden />
       </button>
     </div>
@@ -194,7 +199,7 @@ function SetRow({
         {index + 1}
       </span>
       <span
-        className="truncate text-center font-mono text-[10px] font-medium tabular-nums text-stone-400"
+        className="truncate rounded-sm bg-[#014421]/10 px-0.5 text-center font-mono text-[10px] font-bold tabular-nums text-[#014421]"
         title={previousLabel || "No previous"}
       >
         {previousLabel || "—"}
@@ -369,7 +374,7 @@ function CustomExerciseForm({
   onCancel: () => void;
 }) {
   const [name, setName] = useState("");
-  const [muscle, setMuscle] = useState<MuscleGroup>("Golf");
+  const [muscle, setMuscle] = useState<MuscleGroup>("Legs");
   const [equipment, setEquipment] = useState("");
   const [grip, setGrip] = useState("");
 
@@ -445,14 +450,61 @@ function CustomExerciseForm({
   );
 }
 
+const REST_NOTIFY_TAG = "workout-rest";
+
+async function ensureWorkoutNotifyPermission() {
+  if (typeof window === "undefined" || !("Notification" in window)) return false;
+  if (Notification.permission === "granted") return true;
+  if (Notification.permission === "denied") return false;
+  const result = await Notification.requestPermission();
+  return result === "granted";
+}
+
+async function postWorkoutRestMessage(message: Record<string, unknown>) {
+  if (!("serviceWorker" in navigator)) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    reg.active?.postMessage(message);
+  } catch {
+    /* SW not available */
+  }
+}
+
+async function showWorkoutRestNotification(title: string, body: string, tag = REST_NOTIFY_TAG) {
+  const allowed = await ensureWorkoutNotifyPermission();
+  if (!allowed) return;
+  try {
+    if ("serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      await reg.showNotification(title, {
+        body,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        tag,
+        data: { href: "/weight-training" },
+      });
+      return;
+    }
+  } catch {
+    /* fall through */
+  }
+  try {
+    new Notification(title, { body, tag });
+  } catch {
+    /* ignore */
+  }
+}
+
 function ExercisePicker({
   onPick,
   onClose,
+  title = "Add exercise",
 }: {
   onPick: (ex: Exercise) => void;
   onClose: () => void;
+  title?: string;
 }) {
-  const [muscle, setMuscle] = useState<MuscleFilter>("Golf");
+  const [muscle, setMuscle] = useState<MuscleFilter>("Legs");
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
   const [catalog, setCatalog] = useState(() => allExercises());
@@ -490,7 +542,7 @@ function ExercisePicker({
             <ChevronLeft className="h-5 w-5" aria-hidden />
           </button>
           <h2 className="strength-display min-w-0 flex-1 truncate text-xl font-bold uppercase tracking-wide text-[#014421]">
-            Add exercise
+            {title}
           </h2>
           {!creating && (
             <button
@@ -583,24 +635,84 @@ function ActiveWorkout({
   onDiscard: () => void;
 }) {
   const [picking, setPicking] = useState(false);
-  const [restSec, setRestSec] = useState<number | null>(null);
+  const [replacingId, setReplacingId] = useState<string | null>(null);
+  const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
+  const [restNextLabel, setRestNextLabel] = useState("");
   const [restTarget, setRestTarget] = useState(DEFAULT_REST_SEC);
+  const restDoneRef = useRef(false);
   const timerRunning = Boolean(session.timerStartedAt);
-  const now = useNow(timerRunning);
+  const resting = restEndsAt != null;
+  const now = useNow(timerRunning || resting);
+  const restSec = restEndsAt == null ? null : Math.max(0, Math.ceil((restEndsAt - now) / 1000));
   const elapsed = formatElapsedClock(workoutElapsedMs(session, now));
   const volume = Math.round(sessionVolumeKg(session));
   const setsDone = completedSetCount(session);
   const needsBw = sessionHasBodyweightExercise(session);
   const bodyKg = session.bodyWeightKg ?? loadBodyWeightKg();
 
-  useEffect(() => {
-    if (restSec == null || restSec <= 0) return;
-    const id = window.setTimeout(() => setRestSec((s) => (s == null ? null : s - 1)), 1000);
-    return () => window.clearTimeout(id);
-  }, [restSec]);
+  const clearRest = () => {
+    setRestEndsAt(null);
+    setRestNextLabel("");
+    restDoneRef.current = false;
+    void postWorkoutRestMessage({ type: "cancel-workout-rest", tag: REST_NOTIFY_TAG });
+  };
 
-  const startRest = () => {
-    setRestSec(restTarget);
+  useEffect(() => {
+    if (restEndsAt == null) return;
+    if (now < restEndsAt) {
+      restDoneRef.current = false;
+      return;
+    }
+    if (restDoneRef.current) return;
+    restDoneRef.current = true;
+    const next = restNextLabel || "Next exercise";
+    void showWorkoutRestNotification("Rest done", `Up next: ${next}`);
+    setRestEndsAt(null);
+  }, [now, restEndsAt, restNextLabel]);
+
+  useEffect(() => {
+    return () => {
+      void postWorkoutRestMessage({ type: "cancel-workout-rest", tag: REST_NOTIFY_TAG });
+    };
+  }, []);
+
+  const startRest = (workoutExerciseId: string) => {
+    const nextLabel = nextExerciseAfterRest(session, workoutExerciseId);
+    const endsAt = Date.now() + restTarget * 1000;
+    setRestNextLabel(nextLabel);
+    setRestEndsAt(endsAt);
+    restDoneRef.current = false;
+    void (async () => {
+      await showWorkoutRestNotification(
+        `Rest ${restTarget}s`,
+        `Next up: ${nextLabel}`,
+        `${REST_NOTIFY_TAG}-active`,
+      );
+      await postWorkoutRestMessage({
+        type: "schedule-workout-rest",
+        tag: REST_NOTIFY_TAG,
+        delayMs: Math.max(0, endsAt - Date.now()),
+        title: "Rest done",
+        body: `Up next: ${nextLabel}`,
+        href: "/weight-training",
+      });
+    })();
+  };
+
+  const adjustRest = (deltaSec: number) => {
+    setRestEndsAt((current) => {
+      if (current == null) return current;
+      const next = Math.max(Date.now(), current + deltaSec * 1000);
+      void postWorkoutRestMessage({
+        type: "schedule-workout-rest",
+        tag: REST_NOTIFY_TAG,
+        delayMs: Math.max(0, next - Date.now()),
+        title: "Rest done",
+        body: `Up next: ${restNextLabel || "Next exercise"}`,
+        href: "/weight-training",
+      });
+      return next;
+    });
   };
 
   const setBodyWeight = (kg: number | null) => {
@@ -626,7 +738,25 @@ function ActiveWorkout({
     setPicking(false);
   };
 
+  const replaceExercise = (ex: Exercise) => {
+    if (!replacingId) return;
+    onChange({
+      ...session,
+      exercises: session.exercises.map((row) => (row.id === replacingId ? replaceWorkoutExercise(row, ex) : row)),
+    });
+    setReplacingId(null);
+  };
+
   if (picking) return <ExercisePicker onPick={addExercise} onClose={() => setPicking(false)} />;
+  if (replacingId) {
+    return (
+      <ExercisePicker
+        title="Replace exercise"
+        onPick={replaceExercise}
+        onClose={() => setReplacingId(null)}
+      />
+    );
+  }
 
   return (
     <div className="space-y-3">
@@ -707,7 +837,7 @@ function ActiveWorkout({
               : "border-[#014421]/10 bg-[#fffef9] text-stone-400"
           }`}
         >
-          Autosaved on this device · timer keeps running if you leave and come back
+          Autosaved · workout & rest timers keep running when the phone locks
         </p>
       </div>
 
@@ -723,25 +853,28 @@ function ActiveWorkout({
             <p className="strength-display text-3xl font-bold tabular-nums leading-none">
               {formatElapsedClock(restSec * 1000)}
             </p>
+            {restNextLabel ? (
+              <p className="mt-1 truncate text-[11px] font-medium text-white/80">Next: {restNextLabel}</p>
+            ) : null}
           </div>
           <div className="flex gap-1">
             <button
               type="button"
-              onClick={() => setRestSec((s) => Math.max(0, (s ?? 0) - 15))}
+              onClick={() => adjustRest(-15)}
               className="border border-white/25 bg-white/10 px-2 py-1.5 text-xs font-bold"
             >
               −15
             </button>
             <button
               type="button"
-              onClick={() => setRestSec((s) => (s ?? 0) + 15)}
+              onClick={() => adjustRest(15)}
               className="border border-white/25 bg-white/10 px-2 py-1.5 text-xs font-bold"
             >
               +15
             </button>
             <button
               type="button"
-              onClick={() => setRestSec(null)}
+              onClick={clearRest}
               className="bg-[#FFA500] px-2.5 py-1.5 text-xs font-bold text-white"
             >
               Skip
@@ -777,20 +910,31 @@ function ActiveWorkout({
                 </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                onChange({ ...session, exercises: session.exercises.filter((e) => e.id !== ex.id) })
-              }
-              className="p-1.5 text-stone-300 hover:bg-stone-100 hover:text-stone-600"
-              aria-label={`Remove ${ex.name}`}
-            >
-              <Trash2 className="h-4 w-4" aria-hidden />
-            </button>
+            <div className="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => setReplacingId(ex.id)}
+                className="inline-flex items-center gap-1 border border-[#014421]/20 bg-[#014421]/5 px-2 py-1.5 text-[10px] font-bold uppercase tracking-wide text-[#014421] hover:bg-[#014421]/10"
+                aria-label={`Replace ${ex.name}`}
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                Replace
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({ ...session, exercises: session.exercises.filter((e) => e.id !== ex.id) })
+                }
+                className="p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                aria-label={`Remove ${ex.name}`}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden />
+              </button>
+            </div>
           </div>
-          <div className={`mb-1 grid ${SET_GRID} gap-1 border-b border-[#014421]/15 pb-1 text-[10px] font-bold uppercase tracking-wide text-stone-400`}>
+          <div className={`mb-1 grid ${SET_GRID} gap-1 border-b border-[#014421]/15 pb-1 text-[10px] font-bold uppercase tracking-wide text-stone-600`}>
             <span className="text-center">#</span>
-            <span className="text-center">Prev</span>
+            <span className="text-center text-[#014421]">Prev</span>
             <span className="text-center">{usesBw ? "+kg" : "kg"}</span>
             <span className="text-center">Reps</span>
             <span className="text-center">✓</span>
@@ -812,7 +956,7 @@ function ActiveWorkout({
                 onChange={(next) =>
                   updateExercise(ex.id, { sets: ex.sets.map((s) => (s.id === set.id ? next : s)) })
                 }
-                onCompleted={startRest}
+                onCompleted={() => startRest(ex.id)}
                 onRemove={() =>
                   updateExercise(ex.id, {
                     sets: ex.sets.length > 1 ? ex.sets.filter((s) => s.id !== set.id) : ex.sets,

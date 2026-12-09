@@ -703,7 +703,7 @@ function RehearseView({
     });
   }, [onSaveStepTime]);
 
-  const { listening, supported, error } = useVoiceTimerCommands({
+  const { listening, supported, error, lastHeard, heardCommand } = useVoiceTimerCommands({
     enabled: voiceOn,
     running,
     onStart: start,
@@ -748,10 +748,10 @@ function RehearseView({
     ROUTINE_GAME_PARTS.find((p) => p.id === routine.gamePart)?.label ?? "Routine";
   const hint = running
     ? voiceOn
-      ? 'Running — say “stop” / “pause” (speak up) or tap Stop'
+      ? 'Running — loud “STOP” or “PAUSE” (phone closer helps) or tap Stop'
       : "Running — tap Stop when done"
     : voiceOn
-      ? 'Ready — say “start” / “begin” (speak up) or tap Start'
+      ? 'Ready — loud “START” or “BEGIN” (phone closer helps) or tap Start'
       : "Ready — tap Start to time this stage";
 
   return (
@@ -907,24 +907,39 @@ function RehearseView({
       </div>
 
       {supported ? (
-        <button
-          type="button"
-          onClick={() => setVoiceOn((v) => !v)}
-          className={`flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold ring-1 ${
-            voiceOn
-              ? "bg-[#FFA500]/15 text-orange-900 ring-[#FFA500]/40"
-              : "bg-white text-gray-700 ring-gray-200"
-          }`}
-        >
-          {voiceOn ? <Mic className="h-4 w-4" aria-hidden /> : <MicOff className="h-4 w-4" aria-hidden />}
-          {voiceOn
-            ? listening
-              ? running
-                ? "Mic on — say “stop”"
-                : "Mic on — say “start”"
-              : "Mic on — connecting…"
-            : "Turn mic on for voice commands"}
-        </button>
+        <div className="space-y-1.5">
+          <button
+            type="button"
+            onClick={() => setVoiceOn((v) => !v)}
+            className={`flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold ring-1 ${
+              voiceOn
+                ? heardCommand
+                  ? "bg-[#014421] text-white ring-[#014421]"
+                  : "bg-[#FFA500]/15 text-orange-900 ring-[#FFA500]/40"
+                : "bg-white text-gray-700 ring-gray-200"
+            }`}
+          >
+            {voiceOn ? <Mic className="h-4 w-4" aria-hidden /> : <MicOff className="h-4 w-4" aria-hidden />}
+            {voiceOn
+              ? heardCommand
+                ? `Heard “${heardCommand}”`
+                : listening
+                  ? running
+                    ? "Mic on — say “STOP”"
+                    : "Mic on — say “START”"
+                  : "Mic on — connecting…"
+              : "Turn mic on for voice commands"}
+          </button>
+          {voiceOn && lastHeard ? (
+            <p className="text-center text-[11px] font-medium text-gray-600">
+              Hearing: “{lastHeard}”
+            </p>
+          ) : voiceOn && listening ? (
+            <p className="text-center text-[11px] text-gray-400">
+              Waiting for speech — speak louder / closer if nothing appears here
+            </p>
+          ) : null}
+        </div>
       ) : (
         <p className="text-center text-[11px] text-gray-400">
           Voice needs Chrome or Edge. Use the Start / Stop buttons.

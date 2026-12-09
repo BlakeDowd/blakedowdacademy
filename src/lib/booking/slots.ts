@@ -1,4 +1,4 @@
-import { closerRate, dayIsUnfilled, spotsInWindow } from "@/lib/booking/price";
+import { dealPercent, dealPrice } from "@/lib/booking/price";
 import { addDays, formatDay, formatTime, partsInZone, ymd, zonedToUtc } from "@/lib/booking/time";
 
 export type HoursWindow = {
@@ -18,11 +18,21 @@ export type SlotDay = {
   label: string;
   closed: boolean;
   discounted: boolean;
-  slots: { start: string; label: string; priceCents: number; listPriceCents: number }[];
+  slots: { start: string; label: string; priceCents: number; listPriceCents: number; full: boolean }[];
 };
 
 export function rangesOverlap(aStart: number, aEnd: number, bStart: number, bEnd: number) {
   return aStart < bEnd && bStart < aEnd;
+}
+
+/** Start times that tile a block from its own start, so a 6:30 block never offers 7:00. */
+export function alignedMinutes(startMinute: number, endMinute: number, durationMinutes: number) {
+  const starts: number[] = [];
+  if (durationMinutes <= 0 || endMinute <= startMinute) return starts;
+  for (let minute = startMinute; minute + durationMinutes <= endMinute; minute += durationMinutes) {
+    starts.push(minute);
+  }
+  return starts;
 }
 
 export function buildSlots(args: {
@@ -45,6 +55,8 @@ export function buildSlots(args: {
   now?: Date;
 }): SlotDay[] {
   const now = args.now ?? new Date();
+  const nowParts = partsInZone(now, args.timeZone);
+  const tomorrow = addDays(nowParts.year, nowParts.month, nowParts.day, 1);
   const earliest = now.getTime() + args.minNoticeMinutes * 60_000;
   const latest = now.getTime() + args.horizonDays * 24 * 60 * 60_000;
   const bufferMs = args.bufferMinutes * 60_000;
@@ -62,18 +74,9 @@ export function buildSlots(args: {
       continue;
     }
 
-    const booked = args.busy.filter((item) => {
-      const parts = partsInZone(new Date(item.startMs), args.timeZone);
-      return parts.year === date.year && parts.month === date.month && parts.day === date.day;
-    }).length;
-    const spots = windows.reduce(
-      (sum, window) => sum + spotsInWindow(window.startMinute, window.endMinute, args.durationMinutes, args.bufferMinutes),
-      0,
-    );
-    const quiet = dayIsUnfilled(booked, spots);
     const slots: SlotDay["slots"] = [];
     for (const window of windows) {
-      for (let minute = window.startMinute; minute + args.durationMinutes <= window.endMinute; minute += args.slotMinutes) {
+      for (const minute of alignedMinutes(window.startMinute, window.endMinute, args.durationMinutes)) {
         const start = zonedToUtc(
           date.year,
           date.month,
@@ -96,17 +99,20 @@ export function buildSlots(args: {
           if (busy.offerId && busy.offerId === args.offerId) same += 1;
           else other += 1;
         }
-        if (other > 0 || same >= args.capacity) continue;
+        const full = other > 0 || same >= args.capacity;
         const listPriceCents = args.listPriceCents;
-        const priceCents = closerRate({
-          listCents: listPriceCents,
+        const percent = dealPercent({
           startMs,
           nowMs: now.getTime(),
-          withinDays: args.discountWithinDays,
-          percent: args.discountPercent,
-          quiet,
+          startDay: date,
+          today: { year: nowParts.year, month: nowParts.month, day: nowParts.day },
+          tomorrow,
+          hour: nowParts.hour,
+          capacity: args.capacity,
+          listCents: listPriceCents,
         });
-        slots.push({ start: start.toISOString(), label: formatTime(start, args.timeZone), priceCents, listPriceCents });
+        const priceCents = dealPrice(listPriceCents, percent);
+        slots.push({ start: start.toISOString(), label: formatTime(start, args.timeZone), priceCents, listPriceCents, full });
       }
     }
 
@@ -114,7 +120,7 @@ export function buildSlots(args: {
       date: ymd(date.year, date.month, date.day),
       label,
       closed: false,
-      discounted: slots.some((slot) => slot.priceCents < slot.listPriceCents),
+      discounted: slots.some((slot) => !slot.full && slot.priceCents < slot.listPriceCents),
       slots,
     });
   }

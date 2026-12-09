@@ -18,6 +18,7 @@ type OrderView = {
   attention: boolean;
   checkoutUrl: string | null;
   location: string;
+  payAtLesson?: boolean;
 };
 
 export function Confirmation() {
@@ -99,6 +100,7 @@ export function Confirmation() {
           <p className="text-lg font-semibold">{order.offerName}</p>
           {when ? <p>{when}</p> : null}
           <p className="text-[#5d6b64]">{order.location}</p>
+          {order.payAtLesson ? <p>Pay at the lesson. Cash is fine. No card was taken.</p> : null}
           <p className="text-sm text-[#5d6b64]">A confirmation is on its way to your email.</p>
         </div>
       ) : null}

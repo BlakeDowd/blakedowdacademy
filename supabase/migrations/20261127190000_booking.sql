@@ -10,11 +10,12 @@ create table if not exists public.booking_settings (
   buffer_minutes int not null default 15 check (buffer_minutes between 0 and 180),
   min_notice_minutes int not null default 120 check (min_notice_minutes between 0 and 10080),
   horizon_days int not null default 60 check (horizon_days between 1 and 365),
-  -- Open times inside this window are cheaper when that day is still under half full.
-  discount_within_days int not null default 3 check (discount_within_days between 0 and 30),
-  discount_percent int not null default 20 check (discount_percent between 0 and 80),
+  -- Kept so older saves still load. The next-day rate is fixed in checkout: 10%, then 20% from 6 pm.
+  discount_within_days int not null default 1 check (discount_within_days between 0 and 30),
+  discount_percent int not null default 10 check (discount_percent between 0 and 80),
   noshow_fee_cents int not null default 5000 check (noshow_fee_cents between 0 and 50000),
   location_label text not null default 'Stonecutters Ridge Golf Club',
+  clinic_email text not null default '',
   updated_at timestamptz not null default now()
 );
 
@@ -28,7 +29,7 @@ create table if not exists public.booking_offers (
   name text not null,
   description text not null default '',
   kind text not null check (kind in ('appointment', 'package', 'voucher', 'digital', 'subscription')),
-  list_group text not null default 'lesson' check (list_group in ('lesson', 'voucher', 'shop')),
+  list_group text not null default 'lesson' check (list_group in ('lesson', 'voucher', 'shop', 'coach')),
   redeems_offer_id uuid references public.booking_offers (id),
   credits int not null default 1 check (credits > 0),
   duration_minutes int check (duration_minutes is null or duration_minutes > 0),
@@ -84,6 +85,7 @@ create table if not exists public.booking_orders (
   summary text,
   recipient_name text,
   recipient_email text,
+  recipient_note text,
   square_payment_link_id text,
   square_order_id text,
   square_payment_id text,
@@ -108,10 +110,15 @@ create table if not exists public.bookings (
   fee_order_id uuid,
   hold_expires_at timestamptz,
   note text,
+  focus text,
+  social_handle text,
   cancel_token text not null unique,
   created_at timestamptz not null default now(),
   check (ends_at > starts_at)
 );
+
+alter table public.bookings add column if not exists focus text;
+alter table public.bookings add column if not exists social_handle text;
 
 alter table public.booking_orders
   drop constraint if exists booking_orders_booking_id_fkey;
@@ -131,6 +138,8 @@ create table if not exists public.booking_credits (
   recipient_email text,
   remaining int not null check (remaining >= 0),
   expires_at timestamptz,
+  note text,
+  source text not null default 'purchase' check (source in ('purchase', 'coach', 'acuity')),
   created_at timestamptz not null default now()
 );
 
@@ -182,13 +191,15 @@ where not exists (select 1 from public.booking_hours);
 insert into public.booking_offers
   (slug, name, description, kind, list_group, credits, duration_minutes, price_cents, capacity, sort_order)
 values
-  ('hour', '1 hour lesson', 'A private lesson for whatever is getting in the way: contact, direction, wedges, or putting.', 'appointment', 'lesson', 1, 60, 16000, 1, 10),
-  ('two-hour', '2 hour lesson', 'More time on the same visit when you want to cover the full swing and the short game.', 'appointment', 'lesson', 1, 120, 28000, 1, 20),
+  ('hour', '1 hour lesson', 'A private hour for contact, direction, wedges or putting. TrackMan, Capto, force plates, HackMotion, Sportsbox and video are there for the part that needs them.', 'appointment', 'lesson', 1, 60, 16000, 1, 10),
+  ('two-hour', '2 hour lesson', 'Two hours in one visit, enough for the full swing and the short game. Same tools as the one hour lesson.', 'appointment', 'lesson', 1, 120, 28000, 1, 20),
   ('beginner', 'Beginner clinic', 'One hour if you are new, rusty, or not sure a full lesson is for you yet.', 'appointment', 'lesson', 1, 60, 3000, 1, 30),
-  ('junior', 'Junior lesson', 'For golfers under 18. The session matches their age, and it is meant to be fun as well as useful.', 'appointment', 'lesson', 1, 60, 10000, 1, 40),
-  ('on-course', 'On-course lesson', 'A playing lesson at Stonecutters Ridge. You pick a window and Blake arranges the tee time.', 'appointment', 'lesson', 1, 120, 28000, 1, 50),
+  ('junior', 'Junior lesson', 'A private hour for golfers under 18. Instruction is matched to their age and standard, and the lesson finishes with one part of the game to practise.', 'appointment', 'lesson', 1, 60, 10000, 1, 40),
+  ('junior-clinic', 'Junior clinic', 'Thursday 4–5 pm at Stonecutters Ridge. Juniors have to be a member of the golf club to join.', 'appointment', 'lesson', 1, 60, 0, 12, 42),
+  ('scholarship', 'Scholarship lesson', 'This is reserved for Scholarship students at Stonecutters Ridge Golf Club.', 'appointment', 'lesson', 1, 60, 0, 1, 45),
+  ('on-course', 'On-course lesson', 'A playing lesson at Stonecutters Ridge Golf Club. Contact Blake to book. He arranges the tee time.', 'appointment', 'lesson', 1, 120, 28000, 1, 50),
   ('pack-5', '5 lesson pack', 'Five hours of coaching. You get a code and book each hour when it suits you.', 'package', 'lesson', 5, null, 70000, 1, 60),
-  ('junior-pack', 'Junior pack', 'Three junior lessons. $60 less than booking them one by one. Book each one with the code.', 'package', 'lesson', 3, null, 24000, 1, 70),
+  ('junior-pack', 'Junior pack', 'Three private junior lessons, $60 less than booking them one by one. A practice task between sessions. Book all three at once, or as you go.', 'package', 'lesson', 3, null, 24000, 1, 70),
   ('voucher-hour', '1 hour lesson', 'A private lesson they can use when it suits them.', 'voucher', 'voucher', 1, null, 16000, 1, 110),
   ('voucher-two-hour', '2 hour lesson', 'More time in one visit, for the full swing and the short game.', 'voucher', 'voucher', 1, null, 28000, 1, 120),
   ('voucher-pack-5', '5 lesson package', 'Five hours of coaching, for someone who wants a run of lessons.', 'voucher', 'voucher', 5, null, 70000, 1, 130),
@@ -218,6 +229,34 @@ alter table public.bookings enable row level security;
 alter table public.booking_credits enable row level security;
 alter table public.booking_entitlements enable row level security;
 
+create table if not exists public.booking_clinic_players (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  email text,
+  archived boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.booking_clinic_sessions (
+  id uuid primary key default gen_random_uuid(),
+  session_date date not null unique,
+  sent_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.booking_clinic_attendance (
+  id uuid primary key default gen_random_uuid(),
+  session_id uuid not null references public.booking_clinic_sessions (id) on delete cascade,
+  player_id uuid not null references public.booking_clinic_players (id),
+  note text not null default '',
+  report text not null default '',
+  unique (session_id, player_id)
+);
+
+alter table public.booking_clinic_players enable row level security;
+alter table public.booking_clinic_sessions enable row level security;
+alter table public.booking_clinic_attendance enable row level security;
+
 revoke all on public.booking_settings from anon, authenticated;
 revoke all on public.booking_offers from anon, authenticated;
 revoke all on public.booking_hours from anon, authenticated;
@@ -227,6 +266,9 @@ revoke all on public.booking_orders from anon, authenticated;
 revoke all on public.bookings from anon, authenticated;
 revoke all on public.booking_credits from anon, authenticated;
 revoke all on public.booking_entitlements from anon, authenticated;
+revoke all on public.booking_clinic_players from anon, authenticated;
+revoke all on public.booking_clinic_sessions from anon, authenticated;
+revoke all on public.booking_clinic_attendance from anon, authenticated;
 
 create or replace function public.booking_checkout(
   p_offer_slug text,
@@ -238,6 +280,7 @@ create or replace function public.booking_checkout(
   p_credit_code text,
   p_recipient_name text,
   p_recipient_email text,
+  p_recipient_note text,
   p_newsletter boolean
 ) returns jsonb
 language plpgsql
@@ -264,11 +307,10 @@ declare
   v_summary text;
   v_recipient_name text;
   v_recipient_email text;
+  v_recipient_note text;
   v_token text;
   v_price int;
-  v_spots int;
-  v_booked int;
-  v_quiet boolean;
+  v_percent int;
   v_newsletter boolean;
 begin
   perform pg_advisory_xact_lock(481516234);
@@ -340,9 +382,6 @@ begin
     v_dow := extract(dow from v_local)::int;
     v_minute := (extract(hour from v_local)::int * 60) + extract(minute from v_local)::int;
 
-    if v_minute % v_settings.slot_minutes <> 0 then
-      raise exception 'Pick a time from the list.';
-    end if;
     if p_start < now() + make_interval(mins => v_settings.min_notice_minutes) then
       raise exception 'That time is too soon. Pick a later one.';
     end if;
@@ -359,6 +398,7 @@ begin
          and h.weekday = v_dow
          and v_minute >= h.start_minute
          and v_minute + v_offer.duration_minutes <= h.end_minute
+         and (v_minute - h.start_minute) % v_offer.duration_minutes = 0
     ) then
       raise exception 'That time is outside the available hours.';
     end if;
@@ -385,31 +425,20 @@ begin
       raise exception 'That time was just taken. Pick another.';
     end if;
 
-    select coalesce(sum(
-      (floor(((h.end_minute - h.start_minute - v_offer.duration_minutes)::numeric)
-        / (v_offer.duration_minutes + v_settings.buffer_minutes)) + 1)::int
-    ), 0)::int
-      into v_spots
-      from public.booking_hours h
-     where h.active
-       and h.weekday = v_dow
-       and h.end_minute - h.start_minute >= v_offer.duration_minutes;
-
-    select count(*)::int
-      into v_booked
-      from public.bookings b
-     where b.status in ('held', 'confirmed')
-       and (b.starts_at at time zone v_settings.timezone)::date = v_local::date;
-
-    v_quiet := v_spots > 0 and v_booked * 2 < v_spots;
     v_price := v_offer.price_cents;
-    if v_settings.discount_percent > 0
-       and v_settings.discount_within_days > 0
-       and v_quiet
+    -- Individual lessons only. Tomorrow is 10% until 6 pm, then 20%. The lesson day itself stays at 20%.
+    if v_offer.price_cents > 0
+       and v_offer.capacity = 1
        and p_start > now()
-       and p_start <= now() + make_interval(days => v_settings.discount_within_days)
+       and v_local::date between (now() at time zone v_settings.timezone)::date
+           and ((now() at time zone v_settings.timezone)::date + 1)
     then
-      v_price := (round(v_offer.price_cents * (100 - v_settings.discount_percent) / 100.0 / 100.0) * 100)::int;
+      v_percent := case
+        when v_local::date = (now() at time zone v_settings.timezone)::date then 20
+        when extract(hour from (now() at time zone v_settings.timezone)) >= 18 then 20
+        else 10
+      end;
+      v_price := (round(v_offer.price_cents * (100 - v_percent) / 100.0 / 100.0) * 100)::int;
       if v_price < 100 then
         v_price := 100;
       end if;
@@ -420,7 +449,7 @@ begin
 
     v_summary := v_offer.name || ' · ' || to_char(v_local, 'Dy FMDD Mon, FMHH12:MI am');
     if v_price < v_offer.price_cents then
-      v_summary := v_summary || ' · closer-in rate';
+      v_summary := v_summary || ' · tomorrow''s rate';
     end if;
     v_token := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
 
@@ -478,6 +507,44 @@ begin
       );
     end if;
 
+    if v_price = 0 then
+      insert into public.booking_orders (
+        customer_id, offer_id, kind, amount_cents, list_price_cents, currency, status, summary, paid_at, newsletter_opt_in
+      ) values (
+        v_customer_id, v_offer.id, 'appointment', 0, v_offer.price_cents, v_offer.currency, 'paid', v_summary, now(), v_newsletter
+      ) returning id into v_order_id;
+
+      insert into public.bookings (
+        offer_id, customer_id, order_id, starts_at, ends_at, status, note, cancel_token
+      ) values (
+        v_offer.id, v_customer_id, v_order_id, p_start, v_end, 'confirmed', v_note, v_token
+      ) returning id into v_booking_id;
+
+      update public.booking_orders set booking_id = v_booking_id where id = v_order_id;
+
+      return jsonb_build_object(
+        'mode', 'confirmed',
+        'order_id', v_order_id,
+        'booking_id', v_booking_id,
+        'kind', 'appointment',
+        'summary', v_summary,
+        'offer_name', v_offer.name,
+        'offer_slug', v_offer.slug,
+        'starts_at', p_start,
+        'customer_name', v_name,
+        'customer_email', v_email,
+        'customer_phone', v_phone,
+        'cancel_token', v_token,
+        'location', v_settings.location_label,
+        'amount_cents', 0,
+        'list_price_cents', 0,
+        'currency', v_offer.currency,
+        'newsletter', v_newsletter,
+        'noshow_fee_cents', v_settings.noshow_fee_cents,
+        'needs_followup', false
+      );
+    end if;
+
     insert into public.booking_orders (
       customer_id, offer_id, kind, amount_cents, list_price_cents, currency, status, summary, newsletter_opt_in
     ) values (
@@ -516,6 +583,7 @@ begin
 
     v_recipient_name := trim(coalesce(p_recipient_name, ''));
     v_recipient_email := lower(trim(coalesce(p_recipient_email, '')));
+    v_recipient_note := left(trim(coalesce(p_recipient_note, '')), 240);
     if v_offer.kind = 'voucher' then
       if char_length(v_recipient_name) < 2 or position('@' in v_recipient_email) < 2 then
         raise exception 'Add the recipient name and email.';
@@ -527,10 +595,10 @@ begin
 
     v_summary := v_offer.name;
     insert into public.booking_orders (
-      customer_id, offer_id, kind, amount_cents, list_price_cents, currency, status, summary, recipient_name, recipient_email, newsletter_opt_in
+      customer_id, offer_id, kind, amount_cents, list_price_cents, currency, status, summary, recipient_name, recipient_email, recipient_note, newsletter_opt_in
     ) values (
       v_customer_id, v_offer.id, v_offer.kind, v_offer.price_cents, v_offer.price_cents, v_offer.currency, 'pending', v_summary,
-      v_recipient_name, v_recipient_email, v_newsletter
+      v_recipient_name, v_recipient_email, nullif(v_recipient_note, ''), v_newsletter
     ) returning id into v_order_id;
 
     return jsonb_build_object(
@@ -650,10 +718,10 @@ begin
     end loop;
 
     insert into public.booking_credits (
-      code, offer_id, source_offer_id, order_id, buyer_id, recipient_name, recipient_email, remaining
+      code, offer_id, source_offer_id, order_id, buyer_id, recipient_name, recipient_email, remaining, note
     ) values (
       v_code, v_offer.redeems_offer_id, v_offer.id, v_order.id, v_order.customer_id,
-      v_order.recipient_name, v_order.recipient_email, v_offer.credits
+      v_order.recipient_name, v_order.recipient_email, v_offer.credits, v_order.recipient_note
     );
 
     update public.booking_orders set credit_code = v_code where id = v_order.id;
@@ -674,6 +742,7 @@ begin
     'customer_phone', v_customer.phone,
     'recipient_name', v_order.recipient_name,
     'recipient_email', v_order.recipient_email,
+    'recipient_note', v_order.recipient_note,
     'credit_code', coalesce(v_code, v_order.credit_code),
     'cancel_token', (select cancel_token from public.bookings where id = v_order.booking_id),
     'location', v_settings.location_label,
@@ -938,19 +1007,164 @@ begin
     insert into public.booking_hours (weekday, start_minute, end_minute, active)
     values (v_weekday, v_start, v_end, v_active);
   end loop;
+
+  if exists (
+    select 1
+      from public.booking_hours a
+      join public.booking_hours b
+        on a.weekday = b.weekday
+       and a.id <> b.id
+       and a.active
+       and b.active
+       and a.start_minute < b.end_minute
+       and b.start_minute < a.end_minute
+  ) then
+    raise exception 'Morning and afternoon overlap. Leave a gap between them.';
+  end if;
 end;
 $$;
 
-revoke all on function public.booking_checkout(text, timestamptz, text, text, text, text, text, text, text, boolean) from public, anon, authenticated;
+-- Coach-made codes and unused Acuity certificates. Purchase codes are created in booking_mark_paid.
+create or replace function public.booking_issue_credits(p_rows jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_item jsonb;
+  v_index int := 0;
+  v_ok jsonb := '[]'::jsonb;
+  v_errors jsonb := '[]'::jsonb;
+  v_offer public.booking_offers%rowtype;
+  v_code text;
+  v_remaining int;
+  v_name text;
+  v_email text;
+  v_note text;
+  v_source text;
+  v_expires timestamptz;
+  v_message text;
+  v_alphabet text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  v_i int;
+  v_id uuid;
+begin
+  if jsonb_typeof(p_rows) <> 'array' then
+    raise exception 'Those vouchers are not a list.';
+  end if;
+  if jsonb_array_length(p_rows) > 500 then
+    raise exception 'Import 500 codes at a time.';
+  end if;
+
+  for v_item in select t.elem from jsonb_array_elements(p_rows) as t(elem)
+  loop
+    v_index := v_index + 1;
+    begin
+      select * into v_offer
+        from public.booking_offers
+       where slug = lower(trim(coalesce(v_item->>'offerSlug', '')))
+         and active
+         and kind = 'appointment';
+      if not found then
+        raise exception 'Pick a lesson for this code.';
+      end if;
+
+      v_remaining := coalesce((v_item->>'remaining')::int, 0);
+      if v_remaining < 1 or v_remaining > 50 then
+        raise exception 'Lessons left need to be between 1 and 50.';
+      end if;
+
+      v_source := lower(trim(coalesce(v_item->>'source', 'coach')));
+      if v_source not in ('coach', 'acuity') then
+        raise exception 'That source is not valid.';
+      end if;
+
+      v_code := upper(regexp_replace(coalesce(v_item->>'code', ''), '[^A-Za-z0-9]', '', 'g'));
+      if v_code = '' then
+        loop
+          v_code := '';
+          for v_i in 1..8 loop
+            v_code := v_code || substr(v_alphabet, 1 + floor(random() * length(v_alphabet))::int, 1);
+          end loop;
+          exit when not exists (select 1 from public.booking_credits where upper(code) = v_code);
+        end loop;
+      elsif char_length(v_code) < 4 or char_length(v_code) > 24 then
+        raise exception 'Codes need 4 to 24 letters or numbers.';
+      elsif exists (select 1 from public.booking_credits where upper(code) = v_code) then
+        raise exception 'That code is already in the diary.';
+      end if;
+
+      v_name := nullif(trim(coalesce(v_item->>'name', '')), '');
+      v_email := nullif(lower(trim(coalesce(v_item->>'email', ''))), '');
+      if v_email is not null and position('@' in v_email) < 2 then
+        raise exception 'That email is not valid.';
+      end if;
+      v_note := nullif(left(trim(coalesce(v_item->>'note', '')), 240), '');
+      v_expires := null;
+      if nullif(trim(coalesce(v_item->>'expires', '')), '') is not null then
+        v_expires := (trim(v_item->>'expires')::date + time '23:59') at time zone 'Australia/Sydney';
+      end if;
+
+      insert into public.booking_credits (
+        code, offer_id, recipient_name, recipient_email, remaining, expires_at, note, source
+      ) values (
+        v_code, v_offer.id, v_name, v_email, v_remaining, v_expires, v_note, v_source
+      ) returning id into v_id;
+
+      v_ok := v_ok || jsonb_build_object(
+        'index', v_index,
+        'id', v_id,
+        'code', v_code,
+        'remaining', v_remaining,
+        'offerName', v_offer.name
+      );
+    exception when others then
+      v_message := sqlerrm;
+      if v_message ilike '%date%' then
+        v_message := 'That expiry date is not valid.';
+      elsif v_message ilike '%booking_credits_code%' or v_message ilike '%duplicate%' then
+        v_message := 'That code is already in the diary.';
+      end if;
+      v_errors := v_errors || jsonb_build_object(
+        'index', v_index,
+        'code', coalesce(v_item->>'code', ''),
+        'message', v_message
+      );
+    end;
+  end loop;
+
+  return jsonb_build_object('added', v_ok, 'errors', v_errors);
+end;
+$$;
+
+create or replace function public.booking_void_credit(p_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+begin
+  update public.booking_credits set remaining = 0 where id = p_id and remaining > 0;
+  if not found then
+    raise exception 'That voucher is not in the diary.';
+  end if;
+end;
+$$;
+
+revoke all on function public.booking_checkout(text, timestamptz, text, text, text, text, text, text, text, text, boolean) from public, anon, authenticated;
 revoke all on function public.booking_mark_paid(uuid, text, text) from public, anon, authenticated;
 revoke all on function public.booking_cancel_token(text, boolean) from public, anon, authenticated;
 revoke all on function public.booking_cancel_coach(uuid) from public, anon, authenticated;
 revoke all on function public.booking_mark_noshow(uuid) from public, anon, authenticated;
 revoke all on function public.booking_set_schedule(text, int, int, int, int, int, jsonb) from public, anon, authenticated;
+revoke all on function public.booking_issue_credits(jsonb) from public, anon, authenticated;
+revoke all on function public.booking_void_credit(uuid) from public, anon, authenticated;
 
-grant execute on function public.booking_checkout(text, timestamptz, text, text, text, text, text, text, text, boolean) to service_role;
+grant execute on function public.booking_checkout(text, timestamptz, text, text, text, text, text, text, text, text, boolean) to service_role;
 grant execute on function public.booking_mark_paid(uuid, text, text) to service_role;
 grant execute on function public.booking_cancel_token(text, boolean) to service_role;
 grant execute on function public.booking_cancel_coach(uuid) to service_role;
 grant execute on function public.booking_mark_noshow(uuid) to service_role;
 grant execute on function public.booking_set_schedule(text, int, int, int, int, int, jsonb) to service_role;
+grant execute on function public.booking_issue_credits(jsonb) to service_role;
+grant execute on function public.booking_void_credit(uuid) to service_role;

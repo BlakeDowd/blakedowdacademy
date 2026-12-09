@@ -85,7 +85,6 @@ function uid(prefix: string): string {
 }
 
 export const MUSCLE_GROUPS: MuscleGroup[] = [
-  "Golf",
   "Legs",
   "Back",
   "Chest",
@@ -94,6 +93,7 @@ export const MUSCLE_GROUPS: MuscleGroup[] = [
   "Core",
   "Olympic",
   "Cardio",
+  "Golf",
 ];
 
 /** Built-in library — large Hevy-style catalog plus golf-specific work. */
@@ -178,6 +178,25 @@ export const EXERCISE_LIBRARY: Exercise[] = [
   { id: "sissy-squat", name: "Sissy Squat", muscle: "Legs", equipment: "Bodyweight" },
   { id: "pistol-squat", name: "Pistol Squat", muscle: "Legs", equipment: "Bodyweight" },
   { id: "wall-sit", name: "Wall Sit", muscle: "Legs", equipment: "Bodyweight" },
+  { id: "smith-squat", name: "Smith Machine Squat", muscle: "Legs", equipment: "Smith machine" },
+  { id: "smith-split-squat", name: "Smith Machine Split Squat", muscle: "Legs", equipment: "Smith machine" },
+  { id: "smith-rdl", name: "Smith Machine RDL", muscle: "Legs", equipment: "Smith machine" },
+  { id: "leg-press-narrow", name: "Leg Press (Narrow Stance)", muscle: "Legs", equipment: "Machine" },
+  { id: "leg-press-wide", name: "Leg Press (Wide Stance)", muscle: "Legs", equipment: "Machine" },
+  { id: "hack-squat-reverse", name: "Reverse Hack Squat", muscle: "Legs", equipment: "Machine" },
+  { id: "v-squat", name: "V-Squat", muscle: "Legs", equipment: "Machine" },
+  { id: "lying-leg-press", name: "Lying Leg Press", muscle: "Legs", equipment: "Machine" },
+  { id: "cable-squat", name: "Cable Squat", muscle: "Legs", equipment: "Cable" },
+  { id: "cable-lunge", name: "Cable Lunge", muscle: "Legs", equipment: "Cable" },
+  { id: "smith-calf-raise", name: "Smith Standing Calf Raise", muscle: "Legs", equipment: "Smith machine" },
+  { id: "donkey-calf-raise", name: "Donkey Calf Raise", muscle: "Legs", equipment: "Machine / bodyweight" },
+  { id: "leg-curl-single", name: "Single-Leg Curl", muscle: "Legs", equipment: "Machine" },
+  { id: "leg-extension-single", name: "Single-Leg Extension", muscle: "Legs", equipment: "Machine" },
+  { id: "hip-thrust-machine", name: "Hip Thrust Machine", muscle: "Legs", equipment: "Machine" },
+  { id: "glute-kickback-machine", name: "Glute Kickback Machine", muscle: "Legs", equipment: "Machine" },
+  { id: "smith-hip-thrust", name: "Smith Machine Hip Thrust", muscle: "Legs", equipment: "Smith machine" },
+  { id: "zercher-squat", name: "Zercher Squat", muscle: "Legs", equipment: "Barbell" },
+  { id: "jefferson-curl", name: "Jefferson Curl", muscle: "Legs", equipment: "Dumbbell / barbell" },
 
   // —— Back ——
   { id: "deadlift", name: "Conventional Deadlift", muscle: "Back", equipment: "Barbell" },
@@ -212,6 +231,21 @@ export const EXERCISE_LIBRARY: Exercise[] = [
   { id: "back-extension", name: "Back Extension", muscle: "Back", equipment: "GHD / machine" },
   { id: "superman", name: "Superman", muscle: "Back", equipment: "Bodyweight" },
   { id: "band-pull-apart", name: "Band Pull-Apart", muscle: "Back", equipment: "Band" },
+  { id: "smith-row", name: "Smith Machine Row", muscle: "Back", equipment: "Smith machine" },
+  { id: "smith-deadlift", name: "Smith Machine Deadlift", muscle: "Back", equipment: "Smith machine" },
+  { id: "assisted-pull-up", name: "Assisted Pull-Up", muscle: "Back", equipment: "Machine" },
+  { id: "wide-grip-pulldown", name: "Wide-Grip Lat Pulldown", muscle: "Back", equipment: "Cable", grip: "Wide" },
+  { id: "close-grip-pulldown", name: "Close-Grip Lat Pulldown", muscle: "Back", equipment: "Cable", grip: "Close" },
+  { id: "single-arm-pulldown", name: "Single-Arm Lat Pulldown", muscle: "Back", equipment: "Cable" },
+  { id: "single-arm-cable-row", name: "Single-Arm Cable Row", muscle: "Back", equipment: "Cable" },
+  { id: "helms-row", name: "Helms Row", muscle: "Back", equipment: "Dumbbell" },
+  { id: "kroc-row", name: "Kroc Row", muscle: "Back", equipment: "Dumbbell" },
+  { id: "plate-loaded-row", name: "Plate-Loaded Row", muscle: "Back", equipment: "Machine" },
+  { id: "iso-lateral-row", name: "Iso-Lateral Row", muscle: "Back", equipment: "Machine" },
+  { id: "lat-pullover-machine", name: "Lat Pullover Machine", muscle: "Back", equipment: "Machine" },
+  { id: "dumbbell-pullover", name: "Dumbbell Pullover", muscle: "Back", equipment: "Dumbbell" },
+  { id: "cable-pullover", name: "Cable Pullover", muscle: "Back", equipment: "Cable" },
+  { id: "hyperextension-weighted", name: "Weighted Back Extension", muscle: "Back", equipment: "GHD / plate" },
 
   // —— Chest ——
   { id: "bench-press", name: "Bench Press", muscle: "Chest", equipment: "Barbell" },
@@ -240,6 +274,19 @@ export const EXERCISE_LIBRARY: Exercise[] = [
   { id: "floor-press", name: "Floor Press", muscle: "Chest", equipment: "Barbell / dumbbell" },
   { id: "svend-press", name: "Svend Press", muscle: "Chest", equipment: "Plate" },
   { id: "landmine-press", name: "Landmine Press", muscle: "Chest", equipment: "Barbell" },
+  { id: "smith-bench", name: "Smith Machine Bench Press", muscle: "Chest", equipment: "Smith machine" },
+  { id: "smith-incline-bench", name: "Smith Machine Incline Bench", muscle: "Chest", equipment: "Smith machine" },
+  { id: "smith-decline-bench", name: "Smith Machine Decline Bench", muscle: "Chest", equipment: "Smith machine" },
+  { id: "guillotine-press", name: "Guillotine Press", muscle: "Chest", equipment: "Barbell" },
+  { id: "hex-press", name: "Hex Press", muscle: "Chest", equipment: "Dumbbell" },
+  { id: "squeeze-press", name: "Squeeze Press", muscle: "Chest", equipment: "Dumbbell" },
+  { id: "machine-fly", name: "Machine Fly", muscle: "Chest", equipment: "Machine" },
+  { id: "plate-loaded-chest-press", name: "Plate-Loaded Chest Press", muscle: "Chest", equipment: "Machine" },
+  { id: "iso-lateral-chest-press", name: "Iso-Lateral Chest Press", muscle: "Chest", equipment: "Machine" },
+  { id: "cable-crossover", name: "Cable Crossover", muscle: "Chest", equipment: "Cable" },
+  { id: "single-arm-cable-fly", name: "Single-Arm Cable Fly", muscle: "Chest", equipment: "Cable" },
+  { id: "push-up-handles", name: "Push-Up (Handles)", muscle: "Chest", equipment: "Bodyweight" },
+  { id: "ring-push-up", name: "Ring Push-Up", muscle: "Chest", equipment: "Rings" },
 
   // —— Shoulders ——
   { id: "overhead-press", name: "Overhead Press", muscle: "Shoulders", equipment: "Barbell" },
@@ -266,6 +313,17 @@ export const EXERCISE_LIBRARY: Exercise[] = [
   { id: "pike-push-up", name: "Pike Push-Up", muscle: "Shoulders", equipment: "Bodyweight" },
   { id: "shoulder-external-rotation", name: "Dumbbell External Rotation", muscle: "Shoulders", equipment: "Dumbbell" },
   { id: "bus-driver", name: "Bus Drivers", muscle: "Shoulders", equipment: "Plate" },
+  { id: "smith-overhead-press", name: "Smith Machine Overhead Press", muscle: "Shoulders", equipment: "Smith machine" },
+  { id: "machine-lateral-raise", name: "Machine Lateral Raise", muscle: "Shoulders", equipment: "Machine" },
+  { id: "cable-front-raise", name: "Cable Front Raise", muscle: "Shoulders", equipment: "Cable" },
+  { id: "dumbbell-y-raise", name: "Dumbbell Y Raise", muscle: "Shoulders", equipment: "Dumbbell" },
+  { id: "prone-rear-delt-raise", name: "Prone Rear Delt Raise", muscle: "Shoulders", equipment: "Dumbbell" },
+  { id: "seated-lateral-raise", name: "Seated Lateral Raise", muscle: "Shoulders", equipment: "Dumbbell" },
+  { id: "partial-lateral-raise", name: "Partial Lateral Raise", muscle: "Shoulders", equipment: "Dumbbell" },
+  { id: "cable-face-pull-external", name: "Face Pull + External Rotation", muscle: "Shoulders", equipment: "Cable" },
+  { id: "landmine-shoulder-press", name: "Landmine Shoulder Press", muscle: "Shoulders", equipment: "Barbell" },
+  { id: "z-press", name: "Z-Press", muscle: "Shoulders", equipment: "Barbell / dumbbell" },
+  { id: "machine-rear-delt", name: "Machine Rear Delt Fly", muscle: "Shoulders", equipment: "Machine" },
 
   // —— Arms ——
   { id: "barbell-curl", name: "Barbell Curl", muscle: "Arms", equipment: "Barbell" },
@@ -292,6 +350,19 @@ export const EXERCISE_LIBRARY: Exercise[] = [
   { id: "wrist-curl", name: "Wrist Curl", muscle: "Arms", equipment: "Dumbbell / barbell" },
   { id: "reverse-wrist-curl", name: "Reverse Wrist Curl", muscle: "Arms", equipment: "Dumbbell / barbell" },
   { id: "farmers-hold", name: "Farmer's Hold", muscle: "Arms", equipment: "Dumbbell" },
+  { id: "machine-bicep-curl", name: "Machine Bicep Curl", muscle: "Arms", equipment: "Machine" },
+  { id: "machine-tricep-extension", name: "Machine Tricep Extension", muscle: "Arms", equipment: "Machine" },
+  { id: "cable-hammer-curl", name: "Cable Hammer Curl", muscle: "Arms", equipment: "Cable", grip: "Neutral" },
+  { id: "single-arm-cable-curl", name: "Single-Arm Cable Curl", muscle: "Arms", equipment: "Cable" },
+  { id: "overhead-cable-extension", name: "Overhead Cable Tricep Extension", muscle: "Arms", equipment: "Cable" },
+  { id: "single-arm-pushdown", name: "Single-Arm Tricep Pushdown", muscle: "Arms", equipment: "Cable" },
+  { id: "smith-close-grip-bench", name: "Smith Close-Grip Bench", muscle: "Arms", equipment: "Smith machine", grip: "Close" },
+  { id: "ez-bar-preacher", name: "EZ-Bar Preacher Curl", muscle: "Arms", equipment: "EZ bar" },
+  { id: "dumbbell-preacher", name: "Dumbbell Preacher Curl", muscle: "Arms", equipment: "Dumbbell" },
+  { id: "incline-hammer-curl", name: "Incline Hammer Curl", muscle: "Arms", equipment: "Dumbbell", grip: "Neutral" },
+  { id: "cable-overhead-extension-rope", name: "Rope Overhead Extension", muscle: "Arms", equipment: "Cable" },
+  { id: "tate-press", name: "Tate Press", muscle: "Arms", equipment: "Dumbbell" },
+  { id: "drag-curl", name: "Drag Curl", muscle: "Arms", equipment: "Barbell / dumbbell" },
 
   // —— Core ——
   { id: "plank", name: "Plank", muscle: "Core", equipment: "Bodyweight" },
@@ -320,6 +391,17 @@ export const EXERCISE_LIBRARY: Exercise[] = [
   { id: "dumbbell-side-bend", name: "Dumbbell Side Bend", muscle: "Core", equipment: "Dumbbell" },
   { id: "landmine-anti-rotation", name: "Landmine Anti-Rotation Press", muscle: "Core", equipment: "Barbell" },
   { id: "dead-bug-press", name: "Dead Bug with Press", muscle: "Core", equipment: "Dumbbell" },
+  { id: "ab-crunch-machine", name: "Ab Crunch Machine", muscle: "Core", equipment: "Machine" },
+  { id: "rotary-torso-machine", name: "Rotary Torso Machine", muscle: "Core", equipment: "Machine" },
+  { id: "captains-chair", name: "Captain's Chair Knee Raise", muscle: "Core", equipment: "Machine" },
+  { id: "hanging-windshield-wiper", name: "Hanging Windshield Wiper", muscle: "Core", equipment: "Bodyweight" },
+  { id: "cable-woodchop-core", name: "Cable Woodchop", muscle: "Core", equipment: "Cable" },
+  { id: "stir-the-pot", name: "Stir the Pot", muscle: "Core", equipment: "Stability ball" },
+  { id: "body-saw", name: "Body Saw", muscle: "Core", equipment: "Sliders / towel" },
+  { id: "long-lever-plank", name: "Long-Lever Plank", muscle: "Core", equipment: "Bodyweight" },
+  { id: "copenhagen-side-plank", name: "Copenhagen Side Plank", muscle: "Core", equipment: "Bodyweight" },
+  { id: "weighted-plank", name: "Weighted Plank", muscle: "Core", equipment: "Plate" },
+  { id: "cable-crunch-kneeling", name: "Kneeling Cable Crunch", muscle: "Core", equipment: "Cable" },
 
   // —— Olympic / power ——
   { id: "power-clean", name: "Power Clean", muscle: "Olympic", equipment: "Barbell" },
@@ -618,6 +700,29 @@ export function workoutExerciseFromLibrary(ex: Exercise, prior?: WorkoutExercise
     grip: ex.grip,
     sets: seed.length ? seed : [newEmptySet()],
   };
+}
+
+/** Swap library exercise but keep the same set rows (weights/reps) in place. */
+export function replaceWorkoutExercise(current: WorkoutExercise, next: Exercise): WorkoutExercise {
+  return {
+    ...current,
+    exerciseId: next.id,
+    name: next.name,
+    muscle: next.muscle,
+    equipment: next.equipment,
+    grip: next.grip,
+    sets: current.sets.map((set) => ({ ...set, completed: false })),
+  };
+}
+
+/** Label for what comes after the rest that started from this exercise slot. */
+export function nextExerciseAfterRest(session: WorkoutSession, workoutExerciseId: string): string {
+  const index = session.exercises.findIndex((ex) => ex.id === workoutExerciseId);
+  if (index < 0) return session.exercises[0]?.name || "Next exercise";
+  const current = session.exercises[index];
+  if (current.sets.some((set) => !set.completed)) return current.name;
+  const following = session.exercises[index + 1];
+  return following?.name || "Workout finished";
 }
 
 export function startEmptyWorkout(title = "Workout"): WorkoutSession {

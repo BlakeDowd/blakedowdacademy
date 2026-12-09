@@ -79,6 +79,8 @@ self.addEventListener("notificationclick", (event) => {
   );
 });
 
+const workoutRestTimers = new Map();
+
 self.addEventListener("message", (event) => {
   const data = event.data || {};
   if (data.type === "set-app-badge") {
@@ -92,6 +94,37 @@ self.addEventListener("message", (event) => {
           for (const n of list) n.close();
         }),
       ]),
+    );
+  }
+  if (data.type === "schedule-workout-rest") {
+    const tag = data.tag || "workout-rest";
+    const existing = workoutRestTimers.get(tag);
+    if (existing) clearTimeout(existing);
+    const delay = Math.max(0, Number(data.delayMs) || 0);
+    const title = data.title || "Rest done";
+    const body = data.body || "";
+    const href = data.href || "/weight-training";
+    const id = setTimeout(() => {
+      workoutRestTimers.delete(tag);
+      void self.registration.showNotification(title, {
+        body,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        tag,
+        data: { href },
+      });
+    }, delay);
+    workoutRestTimers.set(tag, id);
+  }
+  if (data.type === "cancel-workout-rest") {
+    const tag = data.tag || "workout-rest";
+    const existing = workoutRestTimers.get(tag);
+    if (existing) clearTimeout(existing);
+    workoutRestTimers.delete(tag);
+    event.waitUntil(
+      self.registration.getNotifications({ tag }).then((list) => {
+        for (const n of list) n.close();
+      }),
     );
   }
 });

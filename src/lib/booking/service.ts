@@ -2,9 +2,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServiceRoleSupabase } from "@/lib/supabaseServiceRole";
 import { BookingError, cleanBookingError } from "@/lib/booking/errors";
 import { sendBookingEmails, sendCancellationEmail, type BookingMail } from "@/lib/booking/email";
-import { createPaymentLink, fetchSquareOrder, squareConfigured } from "@/lib/booking/square";
-import { buildSlots } from "@/lib/booking/slots";
-import { parseYmd, todayInZone } from "@/lib/booking/time";
+import { createPaymentLink, customerCard, fetchSquareOrder, squareCardConfigured, squareConfigured } from "@/lib/booking/square";
+import { cleanHandle, focusLabel, isLessonFocus, isRepeat, leaderText, packNote, repeatLabel, tallyFocus, unpackBooking } from "@/lib/booking/focus";
+import { alignedMinutes, buildSlots } from "@/lib/booking/slots";
+import { clearWaitlistForBooking, holdRegularLessons, notifyWaitlist } from "@/lib/booking/waitlist";
+import { DEALS_INCLUDE_GROUPS, NIGHT_BEFORE_HOUR, NIGHT_BEFORE_PERCENT, NEXT_DAY_PERCENT, dealPercent, dealPrice } from "@/lib/booking/price";
+import { addDays, parseYmd, partsInZone, todayInZone } from "@/lib/booking/time";
+import { maybeSendEveningDeal } from "@/lib/booking/eveningDeal";
 
 type Json = Record<string, unknown>;
 
@@ -16,6 +20,42 @@ export function bookingDb() {
 
 function asMail(value: Json | null): BookingMail {
   return (value ?? {}) as BookingMail;
+}
+
+function tomorrowPercent(timeZone: string, capacity: number, listCents: number) {
+  if (listCents <= 0) return 0;
+  if (capacity > 1 && !DEALS_INCLUDE_GROUPS) return 0;
+  const hour = partsInZone(new Date(), timeZone).hour;
+  return hour >= NIGHT_BEFORE_HOUR ? NIGHT_BEFORE_PERCENT : NEXT_DAY_PERCENT;
+}
+
+async function chargedAmount(db: SupabaseClient, slug: string, startIso: string | null, orderId: string, sqlAmount: number) {
+  if (!startIso || sqlAmount <= 0) return sqlAmount;
+  const { data: offer } = await db.from("booking_offers").select("price_cents, capacity, kind").eq("slug", slug).maybeSingle();
+  if (!offer || offer.kind !== "appointment") return sqlAmount;
+  const list = Number(offer.price_cents || 0);
+  const { data: settings } = await db.from("booking_settings").select("timezone").eq("id", 1).maybeSingle();
+  const timeZone = String(settings?.timezone || "Australia/Sydney");
+  const now = new Date();
+  const nowParts = partsInZone(now, timeZone);
+  const start = new Date(startIso);
+  const startParts = partsInZone(start, timeZone);
+  const percent = dealPercent({
+    startMs: start.getTime(),
+    nowMs: now.getTime(),
+    startDay: startParts,
+    today: { year: nowParts.year, month: nowParts.month, day: nowParts.day },
+    tomorrow: addDays(nowParts.year, nowParts.month, nowParts.day, 1),
+    hour: nowParts.hour,
+    capacity: Number(offer.capacity ?? 1),
+    listCents: list,
+  });
+  const price = dealPrice(list, percent);
+  if (price !== sqlAmount) {
+    const { error } = await db.from("booking_orders").update({ amount_cents: price }).eq("id", orderId);
+    if (error) return sqlAmount;
+  }
+  return price;
 }
 
 async function rpc(db: SupabaseClient, fn: string, args: Record<string, unknown>) {
@@ -46,10 +86,25 @@ export async function notifyPaid(db: SupabaseClient, payload: Json, origin: stri
   const claimed = await claimEmail(db, orderId);
   if (!claimed) return;
   try {
-    await sendBookingEmails(asMail(payload), origin);
+    const enriched = await withFocusMail(db, payload);
+    const cadence = isRepeat(String(enriched.repeat || "")) ? String(enriched.repeat) : "";
+    const dates =
+      cadence && enriched.booking_id
+        ? await holdRegularLessons(db, String(enriched.booking_id), cadence as "weekly" | "fortnight")
+        : [];
+    await sendBookingEmails(asMail({ ...enriched, repeat_label: repeatLabel(cadence), repeat_dates: dates }), origin);
   } catch (error) {
     console.error("Booking email failed", error);
     await releaseEmail(db, orderId);
+    return;
+  }
+  const bookingId = String(payload.booking_id || "");
+  if (bookingId) {
+    try {
+      await clearWaitlistForBooking(db, bookingId);
+    } catch (error) {
+      console.error("Waiting list clear failed", error);
+    }
   }
 }
 
@@ -107,14 +162,24 @@ export async function reconcileHolds(origin: string) {
 
 export async function listOffers() {
   const db = bookingDb();
-  const { data, error } = await db
+  const columns = "slug, name, description, kind, list_group, credits, duration_minutes, price_cents, currency, sort_order";
+  const full = await db
     .from("booking_offers")
-    .select("slug, name, description, kind, list_group, credits, duration_minutes, price_cents, currency, sort_order")
+    .select(`${columns}, capacity`)
     .eq("active", true)
     .in("kind", ["appointment", "package", "voucher"])
     .order("sort_order", { ascending: true });
-  if (error) throw new BookingError(cleanBookingError(error.message), 503);
-  return (data ?? []).map((offer) => ({
+  const result =
+    full.error && /capacity/i.test(full.error.message)
+      ? await db
+          .from("booking_offers")
+          .select(columns)
+          .eq("active", true)
+          .in("kind", ["appointment", "package", "voucher"])
+          .order("sort_order", { ascending: true })
+      : full;
+  if (result.error) throw new BookingError(cleanBookingError(result.error.message), 503);
+  return (result.data ?? []).map((offer) => ({
     slug: offer.slug as string,
     name: offer.name as string,
     description: offer.description as string,
@@ -124,6 +189,7 @@ export async function listOffers() {
     durationMinutes: offer.duration_minutes as number | null,
     priceCents: offer.price_cents as number,
     currency: offer.currency as string,
+    capacity: Number((offer as { capacity?: number }).capacity ?? 1),
   }));
 }
 
@@ -171,6 +237,11 @@ export async function listSlots(slug: string, fromRaw: string | null, daysRaw: s
   ]);
   if (bookingsError) throw new BookingError(cleanBookingError(bookingsError.message), 503);
   if (blocksError) throw new BookingError(cleanBookingError(blocksError.message), 503);
+  try {
+    await maybeSendEveningDeal(db, origin);
+  } catch {
+    // A missed evening email must not stop the times from loading.
+  }
 
   const days = buildSlots({
     timeZone,
@@ -207,17 +278,177 @@ export async function listSlots(slug: string, fromRaw: string | null, daysRaw: s
     location: settings.location_label as string,
     durationMinutes: offer.duration_minutes as number,
     listPriceCents: offer.price_cents as number,
-    discountWithinDays: settings.discount_within_days as number,
-    discountPercent: settings.discount_percent as number,
+    discountWithinDays: 1,
+    discountPercent: tomorrowPercent(timeZone, offer.capacity as number, offer.price_cents as number),
     noshowFeeCents: settings.noshow_fee_cents as number,
+    capacity: offer.capacity as number,
     days,
   };
+}
+
+async function rememberBookingMeta(db: SupabaseClient, bookingId: string, focus: string, note: string, handle: string, repeat: string) {
+  const packed = packNote(focus, note, handle, repeat);
+  const keptNote = repeat ? packNote("", note, "", repeat) : note || null;
+  const { error } = await db
+    .from("bookings")
+    .update({ focus: focus || null, social_handle: handle || null, note: keptNote })
+    .eq("id", bookingId);
+  if (!error) return;
+  await db.from("bookings").update({ note: packed }).eq("id", bookingId);
+}
+
+async function withFocusMail(db: SupabaseClient, payload: Json) {
+  const bookingId = String(payload.booking_id || "");
+  if (!bookingId) return payload;
+  const stored = await readStoredFocus(db, bookingId);
+  const { data: booking } = await db.from("bookings").select("offer_id").eq("id", bookingId).maybeSingle();
+  let group = false;
+  if (booking?.offer_id) {
+    const { data: offer } = await db.from("booking_offers").select("capacity").eq("id", booking.offer_id).maybeSingle();
+    group = Number(offer?.capacity ?? 1) > 1;
+  }
+  return { ...payload, focus_label: stored.label, social_handle: stored.handle || null, repeat: stored.repeat, group };
+}
+
+async function readStoredFocus(db: SupabaseClient, bookingId: string) {
+  const row = await readBookingRow(db, bookingId);
+  const unpacked = unpackBooking(row?.focus, row?.social_handle, row?.note);
+  return { ...unpacked, label: focusLabel(unpacked.focus) };
+}
+
+async function readBookingRow(db: SupabaseClient, bookingId: string) {
+  const selects = ["focus, social_handle, note", "focus, note", "note"];
+  for (const columns of selects) {
+    const result = await db.from("bookings").select(columns).eq("id", bookingId).maybeSingle();
+    if (!result.error) {
+      const data = result.data as { focus?: string | null; social_handle?: string | null; note?: string | null } | null;
+      return data;
+    }
+    if (!/focus|social_handle/i.test(result.error.message)) return null;
+  }
+  return null;
+}
+
+export async function listSessionVotes(slug: string, startIso: string) {
+  const db = bookingDb();
+  const start = new Date(startIso);
+  if (Number.isNaN(start.getTime())) throw new BookingError("Pick a time from the list.");
+  const { data: offer, error } = await db.from("booking_offers").select("id, capacity, kind").eq("slug", slug).maybeSingle();
+  if (error) throw new BookingError(cleanBookingError(error.message), 503);
+  if (!offer || offer.kind !== "appointment") return { group: false, votes: [], total: 0, leader: "No votes yet." };
+  const group = Number(offer.capacity ?? 1) > 1;
+  const rows = await focusRows(db, String(offer.id), start.toISOString());
+  const votes = tallyFocus(rows.map((row) => unpackBooking(row.focus, null, row.note).focus));
+  return { group, votes, total: votes.reduce((sum, vote) => sum + vote.count, 0), leader: leaderText(votes) };
+}
+
+async function focusRows(db: SupabaseClient, offerId: string, startIso: string) {
+  const full = await db
+    .from("bookings")
+    .select("focus, note")
+    .eq("offer_id", offerId)
+    .eq("starts_at", startIso)
+    .in("status", ["held", "confirmed"]);
+  if (!full.error) return (full.data ?? []) as { focus: string | null; note: string | null }[];
+  if (!/focus/i.test(full.error.message)) return [];
+  const basic = await db
+    .from("bookings")
+    .select("note")
+    .eq("offer_id", offerId)
+    .eq("starts_at", startIso)
+    .in("status", ["held", "confirmed"]);
+  return (basic.data ?? []).map((row) => ({ focus: null as string | null, note: row.note as string | null }));
 }
 
 async function failOrder(orderId: string) {
   const db = bookingDb();
   await db.from("bookings").update({ status: "expired" }).eq("order_id", orderId).eq("status", "held");
   await db.from("booking_orders").update({ status: "failed" }).eq("id", orderId).eq("status", "pending");
+}
+
+async function assertListedStart(db: SupabaseClient, slug: string, startIso: string) {
+  const start = new Date(startIso);
+  if (Number.isNaN(start.getTime())) throw new BookingError("Pick a time from the list.");
+  const { data: offer, error: offerError } = await db
+    .from("booking_offers")
+    .select("kind, duration_minutes")
+    .eq("slug", slug)
+    .maybeSingle();
+  if (offerError || !offer || offer.kind !== "appointment" || !offer.duration_minutes) return;
+
+  const { data: settings } = await db.from("booking_settings").select("timezone").eq("id", 1).maybeSingle();
+  const timeZone = String(settings?.timezone || "Australia/Sydney");
+  const parts = partsInZone(start, timeZone);
+  const minute = parts.hour * 60 + parts.minute;
+  const { data: hours, error: hoursError } = await db
+    .from("booking_hours")
+    .select("start_minute, end_minute")
+    .eq("active", true)
+    .eq("weekday", parts.weekday);
+  if (hoursError) return;
+
+  const duration = offer.duration_minutes as number;
+  const listed = (hours ?? []).some((row) =>
+    alignedMinutes(row.start_minute as number, row.end_minute as number, duration).includes(minute),
+  );
+  if (!listed) throw new BookingError("Pick a time from the list.");
+}
+
+async function attachSavedCard(db: SupabaseClient, bookingId: string, email: string) {
+  if (!squareCardConfigured()) return;
+  const card = await customerCard(email);
+  if (!card) return;
+  const { data } = await db.from("bookings").select("note").eq("id", bookingId).maybeSingle();
+  const note = String(data?.note || "")
+    .replace(/\n?\[\[card:[^\]]+\]\]/g, "")
+    .trim();
+  await db
+    .from("bookings")
+    .update({ note: `${note}\n[[card:${card.customerId}]]`.trim() })
+    .eq("id", bookingId);
+}
+
+async function confirmAtLesson(db: SupabaseClient, payload: Json, origin: string) {
+  const bookingId = String(payload.booking_id || "");
+  const orderId = String(payload.order_id || "");
+  const { data: booking } = await db
+    .from("bookings")
+    .select("id, note, cancel_token, starts_at, status")
+    .eq("id", bookingId)
+    .maybeSingle();
+  if (!booking || booking.status !== "held") throw new BookingError("That time was just taken. Pick another.");
+  const note = `${String(booking.note || "").replace(/\n?\[\[pay:lesson\]\]/g, "").trim()}\n[[pay:lesson]]`.trim();
+  const { data: confirmed, error: bookError } = await db
+    .from("bookings")
+    .update({ status: "confirmed", hold_expires_at: null, note })
+    .eq("id", bookingId)
+    .eq("status", "held")
+    .select("id");
+  if (bookError || !confirmed?.length) throw new BookingError("That time was just taken. Pick another.");
+  const summary = String(payload.summary || "");
+  const nextSummary = summary.includes("pay at the lesson") ? summary : `${summary} · pay at the lesson`;
+  const { error: orderError } = await db
+    .from("booking_orders")
+    .update({ status: "paid", paid_at: new Date().toISOString(), summary: nextSummary })
+    .eq("id", orderId)
+    .eq("status", "pending");
+  if (orderError) throw new BookingError(cleanBookingError(orderError.message), 500);
+  const { data: settings } = await db.from("booking_settings").select("location_label, noshow_fee_cents").eq("id", 1).maybeSingle();
+  await notifyPaid(
+    db,
+    {
+      ...payload,
+      kind: "appointment",
+      summary: nextSummary,
+      offer_name: payload.item_name || payload.offer_name,
+      starts_at: booking.starts_at,
+      cancel_token: booking.cancel_token,
+      location: settings?.location_label,
+      noshow_fee_cents: settings?.noshow_fee_cents,
+      paid_by_card: false,
+    },
+    origin,
+  );
 }
 
 export async function checkout(input: {
@@ -227,34 +458,75 @@ export async function checkout(input: {
   email: string;
   phone: string;
   note: string;
+  focus: string;
+  social: boolean;
+  socialHandle: string;
   creditCode: string;
   recipientName: string;
   recipientEmail: string;
+  recipientNote: string;
   newsletter: boolean;
+  repeat: string;
+  payByCard: boolean;
+  policyAccepted: boolean;
   origin: string;
 }) {
   const db = bookingDb();
   await reconcileHolds(input.origin);
+  if (input.offerSlug === "on-course" && input.start) {
+    throw new BookingError("Contact Blake to book an on-course lesson.");
+  }
+  if (input.start) {
+    await assertListedStart(db, input.offerSlug, input.start);
+    if (!isLessonFocus(input.focus)) throw new BookingError("Choose the focus of the lesson.");
+    if (!input.policyAccepted) throw new BookingError("Tick that you accept the fee for cancelling inside 24 hours.");
+    if (squareCardConfigured()) {
+      const { data: settings } = await db.from("booking_settings").select("noshow_fee_cents").eq("id", 1).maybeSingle();
+      if (Number(settings?.noshow_fee_cents || 0) > 0) {
+        const card = await customerCard(input.email);
+        if (!card) throw new BookingError("Link a card for the no-show fee. It is not charged today.");
+      }
+    }
+  }
+  const cleanNote = input.note.trim().slice(0, 400);
+  const repeat = input.start && isRepeat(input.repeat) ? input.repeat : "";
+  const handle = input.start && input.social ? cleanHandle(input.socialHandle) : "";
+  if (input.start && input.social && !handle) {
+    throw new BookingError("Add the Instagram or handle so the post can tag you.");
+  }
   const payload = await rpc(db, "booking_checkout", {
     p_offer_slug: input.offerSlug,
     p_start: input.start,
     p_name: input.name,
     p_email: input.email,
     p_phone: input.phone,
-    p_note: input.note,
+    p_note: input.focus || handle || repeat ? packNote(input.focus, cleanNote, handle, repeat) : cleanNote,
     p_credit_code: input.creditCode,
     p_recipient_name: input.recipientName,
     p_recipient_email: input.recipientEmail,
+    p_recipient_note: input.recipientNote,
     p_newsletter: input.newsletter,
   });
+
+  if ((input.focus || handle || repeat) && payload.booking_id) {
+    await rememberBookingMeta(db, String(payload.booking_id), input.focus, cleanNote, handle, repeat);
+  }
+  if (payload.booking_id && input.start) {
+    await attachSavedCard(db, String(payload.booking_id), input.email);
+  }
 
   if (payload.mode === "confirmed") {
     await notifyPaid(db, payload, input.origin);
     return { mode: "confirmed" as const, orderId: String(payload.order_id) };
   }
 
+  if (input.start && !input.payByCard && payload.mode === "pay" && payload.booking_id) {
+    await confirmAtLesson(db, payload, input.origin);
+    return { mode: "confirmed" as const, orderId: String(payload.order_id) };
+  }
+
   const orderId = String(payload.order_id);
-  const amount = Number(payload.amount_cents || 0);
+  const amount = await chargedAmount(db, input.offerSlug, input.start, orderId, Number(payload.amount_cents || 0));
   if (!squareConfigured()) {
     if (process.env.BOOKING_ALLOW_UNPAID === "1") {
       await markPaid(orderId, null, null, input.origin);
@@ -350,6 +622,7 @@ export async function syncOrder(orderId: string, origin: string) {
     redeemSlug,
     credits,
     attention: Boolean(current.attention),
+    payAtLesson: String(current.summary || "").includes("pay at the lesson"),
     checkoutUrl: current.status === "pending" ? (current.checkout_url as string | null) : null,
     location: (settings?.location_label as string) || "Stonecutters Ridge Golf Club",
     timezone: (settings?.timezone as string) || "Australia/Sydney",
@@ -360,7 +633,7 @@ export function paymentsReady() {
   return squareConfigured();
 }
 
-export async function previewOrCancel(token: string, apply: boolean) {
+export async function previewOrCancel(token: string, apply: boolean, origin = "") {
   const db = bookingDb();
   const payload = await rpc(db, "booking_cancel_token", { p_token: token, p_apply: apply });
   if (apply && payload.ok === true) {
@@ -368,6 +641,13 @@ export async function previewOrCancel(token: string, apply: boolean) {
       await sendCancellationEmail(asMail(payload));
     } catch (error) {
       console.error("Cancel email failed", error);
+    }
+    if (payload.starts_at) {
+      try {
+        await notifyWaitlist(db, String(payload.starts_at), origin);
+      } catch (error) {
+        console.error("Waiting list notify failed", error);
+      }
     }
   }
   return payload;
