@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, Scissors } from "lucide-react";
 import { formatTrimTime, readVideoDuration, trimVideoFile } from "@/lib/trimVideo";
+
+const MIN_CLIP = 0.25;
 
 /** Fullscreen trim step after recording (or before adding a picked file). */
 export function GamePlanVideoTrim({
@@ -16,6 +18,8 @@ export function GamePlanVideoTrim({
   onCancel: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<"start" | "end" | null>(null);
   const url = useMemo(() => URL.createObjectURL(file), [file]);
   const [duration, setDuration] = useState(0);
   const [start, setStart] = useState(0);
@@ -29,6 +33,7 @@ export function GamePlanVideoTrim({
   useEffect(() => {
     let cancelled = false;
     setLoadingMeta(true);
+    setError(null);
     void readVideoDuration(file)
       .then((d) => {
         if (cancelled) return;
@@ -64,7 +69,74 @@ export function GamePlanVideoTrim({
     return () => v.removeEventListener("timeupdate", onTime);
   }, [duration, start, end]);
 
+  const seekVideo = useCallback((t: number) => {
+    const v = videoRef.current;
+    if (v) v.currentTime = Math.max(0, t);
+  }, []);
+
+  const timeFromClientX = useCallback(
+    (clientX: number) => {
+      const track = trackRef.current;
+      if (!track || !(duration > 0)) return 0;
+      const rect = track.getBoundingClientRect();
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / Math.max(1, rect.width)));
+      return ratio * duration;
+    },
+    [duration],
+  );
+
+  const onPointerMove = useCallback(
+    (clientX: number) => {
+      const which = dragRef.current;
+      if (!which || !(duration > 0)) return;
+      const t = timeFromClientX(clientX);
+      if (which === "start") {
+        const next = Math.min(t, end - MIN_CLIP);
+        const clamped = Math.max(0, next);
+        setStart(clamped);
+        seekVideo(clamped);
+      } else {
+        const next = Math.max(t, start + MIN_CLIP);
+        const clamped = Math.min(duration, next);
+        setEnd(clamped);
+        seekVideo(Math.max(start, clamped - 0.05));
+      }
+    },
+    [duration, end, seekVideo, start, timeFromClientX],
+  );
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (!dragRef.current) return;
+      e.preventDefault();
+      onPointerMove(e.clientX);
+    };
+    const onUp = () => {
+      dragRef.current = null;
+    };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, [onPointerMove]);
+
+  const beginDrag = (which: "start" | "end") => (e: React.PointerEvent) => {
+    if (!duration || busy) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragRef.current = which;
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    onPointerMove(e.clientX);
+  };
+
   const clipLen = Math.max(0, end - start);
+  const startPct = duration > 0 ? (start / duration) * 100 : 0;
+  const endPct = duration > 0 ? (end / duration) * 100 : 100;
+  const playPct = duration > 0 ? (Math.min(Math.max(current, start), end) / duration) * 100 : 0;
 
   const previewClip = async () => {
     const v = videoRef.current;
@@ -75,7 +147,10 @@ export function GamePlanVideoTrim({
 
   const apply = async () => {
     if (busy) return;
-    // Near-full length — keep original (avoids needless re-encode).
+    if (!(duration > 0)) {
+      setError("Video length isn’t ready yet. Wait a second, or tap Keep full.");
+      return;
+    }
     if (start <= 0.05 && end >= duration - 0.05) {
       onDone(file);
       return;
@@ -92,7 +167,7 @@ export function GamePlanVideoTrim({
       setError(
         err instanceof Error
           ? err.message
-          : "Trim failed on this device. Use the full video, or re-record a shorter clip.",
+          : "Trim failed on this device. Use Keep full, or re-record a shorter clip.",
       );
       setBusy(false);
     }
@@ -130,13 +205,39 @@ export function GamePlanVideoTrim({
           ref={videoRef}
           src={url}
           playsInline
+          muted={false}
+          preload="auto"
           className="absolute inset-0 h-full w-full object-contain"
           onLoadedMetadata={(e) => {
-            const d = e.currentTarget.duration;
+            const el = e.currentTarget;
+            const d = el.duration;
             if (Number.isFinite(d) && d > 0 && duration <= 0) {
               setDuration(d);
               setEnd(d);
               setLoadingMeta(false);
+              setError(null);
+              return;
+            }
+            if ((!Number.isFinite(d) || d <= 0) && duration <= 0) {
+              const resolve = () => {
+                let next = el.duration;
+                if ((!Number.isFinite(next) || next <= 0) && el.seekable.length > 0) {
+                  next = el.seekable.end(el.seekable.length - 1);
+                }
+                if (Number.isFinite(next) && next > 0) {
+                  setDuration(next);
+                  setEnd(next);
+                  setLoadingMeta(false);
+                  setError(null);
+                  el.currentTime = 0;
+                }
+              };
+              el.addEventListener("seeked", resolve, { once: true });
+              try {
+                el.currentTime = 1e10;
+              } catch {
+                /* ignore */
+              }
             }
           }}
         />
@@ -152,53 +253,73 @@ export function GamePlanVideoTrim({
 
       <div className="space-y-3 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3">
         <div className="flex items-center justify-between text-[11px] tabular-nums text-white/70">
-          <span>Start {formatTrimTime(start)}</span>
-          <span>Clip {formatTrimTime(clipLen)}</span>
-          <span>End {formatTrimTime(end)}</span>
+          <span>{formatTrimTime(start)}</span>
+          <span className="font-semibold text-[#FFC966]">{formatTrimTime(clipLen)}</span>
+          <span>{formatTrimTime(end || duration)}</span>
         </div>
 
-        <label className="block">
-          <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-white/50">
-            Start
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={Math.max(0.1, duration)}
-            step={0.1}
-            value={start}
-            disabled={!duration || busy}
-            onChange={(e) => {
-              const next = Number(e.target.value);
-              setStart(Math.min(next, end - 0.2));
-              const v = videoRef.current;
-              if (v) v.currentTime = next;
-            }}
-            className="w-full accent-[#FFA500]"
+        <div
+          ref={trackRef}
+          className={`relative h-14 touch-none select-none rounded-xl bg-white/10 ${
+            !duration || busy ? "opacity-40" : ""
+          }`}
+          aria-label="Trim range"
+        >
+          {/* Dimmed outsides */}
+          <div
+            className="pointer-events-none absolute inset-y-0 left-0 rounded-l-xl bg-black/55"
+            style={{ width: `${startPct}%` }}
           />
-        </label>
-
-        <label className="block">
-          <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-white/50">
-            End
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={Math.max(0.1, duration)}
-            step={0.1}
-            value={end}
-            disabled={!duration || busy}
-            onChange={(e) => {
-              const next = Number(e.target.value);
-              setEnd(Math.max(next, start + 0.2));
-            }}
-            className="w-full accent-[#FFA500]"
+          <div
+            className="pointer-events-none absolute inset-y-0 right-0 rounded-r-xl bg-black/55"
+            style={{ width: `${Math.max(0, 100 - endPct)}%` }}
           />
-        </label>
+          {/* Selected clip */}
+          <div
+            className="pointer-events-none absolute inset-y-1 rounded-md border-2 border-[#FFA500] bg-[#FFA500]/25"
+            style={{ left: `${startPct}%`, width: `${Math.max(0, endPct - startPct)}%` }}
+          />
+          {/* Playhead */}
+          {duration > 0 && (
+            <div
+              className="pointer-events-none absolute top-1 bottom-1 z-[1] w-0.5 bg-white"
+              style={{ left: `calc(${playPct}% - 1px)` }}
+            />
+          )}
 
-        <p className="text-center text-[10px] text-white/45">
-          Playhead {formatTrimTime(current)} · drag start/end then Use clip
+          {/* Left handle */}
+          <button
+            type="button"
+            aria-label="Drag start"
+            disabled={!duration || busy}
+            onPointerDown={beginDrag("start")}
+            className="absolute top-0 z-[2] flex h-full w-8 -translate-x-1/2 touch-none items-center justify-center disabled:pointer-events-none"
+            style={{ left: `${startPct}%` }}
+          >
+            <span className="flex h-12 w-5 items-center justify-center rounded-md bg-[#FFA500] shadow-md">
+              <span className="h-5 w-0.5 rounded-full bg-white/90" />
+              <span className="ml-0.5 h-5 w-0.5 rounded-full bg-white/90" />
+            </span>
+          </button>
+
+          {/* Right handle */}
+          <button
+            type="button"
+            aria-label="Drag end"
+            disabled={!duration || busy}
+            onPointerDown={beginDrag("end")}
+            className="absolute top-0 z-[2] flex h-full w-8 -translate-x-1/2 touch-none items-center justify-center disabled:pointer-events-none"
+            style={{ left: `${endPct}%` }}
+          >
+            <span className="flex h-12 w-5 items-center justify-center rounded-md bg-[#FFA500] shadow-md">
+              <span className="h-5 w-0.5 rounded-full bg-white/90" />
+              <span className="ml-0.5 h-5 w-0.5 rounded-full bg-white/90" />
+            </span>
+          </button>
+        </div>
+
+        <p className="text-center text-[11px] text-white/55">
+          Drag the orange handles on either side to crop
         </p>
 
         {error && <p className="text-center text-xs text-red-300">{error}</p>}
@@ -215,7 +336,7 @@ export function GamePlanVideoTrim({
           <button
             type="button"
             onClick={() => void apply()}
-            disabled={!duration || busy || clipLen < 0.2}
+            disabled={!duration || busy || clipLen < MIN_CLIP}
             className="flex-[1.4] rounded-xl bg-[#FFA500] py-3 text-sm font-bold text-white disabled:opacity-40"
           >
             {busy ? "Trimming…" : "Use clip"}

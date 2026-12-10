@@ -137,8 +137,8 @@ function GamePlanRecorder({
       <GamePlanVideoTrim
         file={trimFile}
         onCancel={() => {
+          // Back to the camera so they can re-record — don’t dump the whole flow.
           setTrimFile(null);
-          onClose();
         }}
         onDone={(next) => {
           onCaptured(next);

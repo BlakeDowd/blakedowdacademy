@@ -41,6 +41,8 @@ import {
   BookHeart,
   Dumbbell,
   ListChecks,
+  CircleDot,
+  Slash,
 } from "lucide-react";
 import { AddToHomeScreenGuide } from "@/components/AddToHomeScreenGuide";
 import { InstallAppPrompt } from "@/components/InstallAppPrompt";
@@ -769,7 +771,7 @@ export default function HomeDashboard() {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-base font-bold text-stone-900">Player reports</span>
-                <span className="block truncate text-xs text-stone-500">Stats, goals and practice for every player</span>
+                <span className="block truncate text-xs text-stone-500">Open the session brief before every lesson</span>
               </span>
               <ChevronRight className="h-5 w-5 shrink-0 text-stone-300" aria-hidden />
             </Link>
@@ -873,6 +875,8 @@ export default function HomeDashboard() {
                         { label: 'Virtual Caddie', icon: Bot, href: '/virtual-caddie' },
                         { label: 'Putt Calculator', icon: Ruler, href: '/putting-calculator' },
                         { label: 'Approach Shot Sim', icon: Target, href: '/practice/approach-shot-simulator' },
+                        { label: 'Ball Selector', icon: CircleDot, href: '/practice/ball-selector' },
+                        { label: 'Shaft Identifier', icon: Slash, href: '/practice/shaft-identifier' },
                       ],
                     },
                     {

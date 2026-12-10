@@ -772,15 +772,24 @@ export function pauseWorkoutTimer(session: WorkoutSession, now = Date.now()): Wo
   };
 }
 
-export function finishWorkout(session: WorkoutSession): WorkoutSession {
+export function finishWorkout(
+  session: WorkoutSession,
+  opts?: { durationMinutes?: number },
+): WorkoutSession {
   const paused = session.timerStartedAt ? pauseWorkoutTimer(session) : session;
   const bw = sessionBodyWeightKg(paused);
   const withBw: WorkoutSession = { ...paused, bodyWeightKg: bw };
   const personalBests = detectPersonalBests(withBw);
+  const overrideMins =
+    opts?.durationMinutes != null && Number.isFinite(opts.durationMinutes)
+      ? clampGymPracticeMinutes(opts.durationMinutes)
+      : null;
   const finished: WorkoutSession = {
     ...withBw,
     finishedAt: new Date().toISOString(),
     timerStartedAt: null,
+    // When an override is provided (forgotten overnight timer), store that as paused elapsed.
+    ...(overrideMins != null ? { timerOffsetMs: overrideMins * 60_000 } : {}),
     exercises: withBw.exercises.map((e) => ({
       ...e,
       sets: e.sets.filter((s) => s.completed || s.weight != null || s.reps != null),
@@ -846,6 +855,15 @@ export function formatWorkoutDuration(session: WorkoutSession, now = Date.now())
 
 export function workoutDurationMinutes(session: WorkoutSession): number {
   return Math.max(1, Math.round(workoutElapsedMs(session) / 60_000));
+}
+
+/** Hard ceiling for gym sessions logged to practice / leaderboards (prevents overnight timers). */
+export const MAX_GYM_PRACTICE_MINUTES = 180;
+
+export function clampGymPracticeMinutes(minutes: number): number {
+  const n = Math.round(Number(minutes) || 0);
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(n, MAX_GYM_PRACTICE_MINUTES);
 }
 
 /** Default rest between sets (Hevy-style). */

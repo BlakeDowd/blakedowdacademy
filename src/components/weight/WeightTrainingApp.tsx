@@ -52,6 +52,8 @@ import {
   startWorkoutFromRoutine,
   startWorkoutTimer,
   upsertRoutine,
+  MAX_GYM_PRACTICE_MINUTES,
+  clampGymPracticeMinutes,
   workoutDurationMinutes,
   workoutElapsedMs,
   workoutExerciseFromLibrary,
@@ -1099,13 +1101,30 @@ export function WeightTrainingApp() {
       }
     }
     if (!window.confirm("Finish this workout and save it to your history and calendar?")) return;
+
+    // Overnight / forgotten timers should not dump 10+ hours onto practice hours / XP boards.
+    let calendarMinutes = workoutDurationMinutes(sessionToFinish);
+    if (calendarMinutes > MAX_GYM_PRACTICE_MINUTES) {
+      const hours = Math.round((calendarMinutes / 60) * 10) / 10;
+      const raw = window.prompt(
+        `Timer was running for about ${hours}h. Enter the real workout length in minutes (max ${MAX_GYM_PRACTICE_MINUTES}):`,
+        "60",
+      );
+      if (raw == null) return;
+      const parsed = Number(raw.trim());
+      calendarMinutes = clampGymPracticeMinutes(
+        Number.isFinite(parsed) && parsed > 0 ? parsed : 60,
+      );
+    } else {
+      calendarMinutes = clampGymPracticeMinutes(calendarMinutes);
+    }
+
     setFinishing(true);
     try {
-      const finished = finishWorkout(sessionToFinish);
+      const finished = finishWorkout(sessionToFinish, { durationMinutes: calendarMinutes });
       if (user?.id) {
         try {
           const { createClient } = await import("@/lib/supabase/client");
-          const mins = workoutDurationMinutes(finished);
           const vol = Math.round(sessionVolumeKg(finished));
           const title = finished.title.trim() || "Gym Planner";
           const pbNote =
@@ -1117,7 +1136,7 @@ export function WeightTrainingApp() {
             .insert({
               user_id: user.id,
               type: title,
-              duration_minutes: mins,
+              duration_minutes: calendarMinutes,
               notes: `Gym Planner · ${completedSetCount(finished)} sets · ${vol} kg volume${pbNote}`,
               completed_at: finished.finishedAt,
             });

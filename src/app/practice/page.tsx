@@ -4,12 +4,14 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { useStats } from "@/contexts/StatsContext";
 import { useAuth } from "@/contexts/AuthContext";
 import Link from "next/link";
-import { Sparkles, Calendar, Clock, Home, Target, Flag, FlagTriangleRight, Check, CheckCircle2, PlayCircle, BookOpen, Apple, PersonStanding, Gamepad2, Crosshair, PenLine, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, ExternalLink, Download, X, RefreshCw, Pencil, File, Plus, Minus, BookHeart, Timer, ListOrdered } from "lucide-react";
+import { Sparkles, Calendar, Clock, Home, Target, Flag, FlagTriangleRight, Check, CheckCircle2, PlayCircle, BookOpen, Apple, PersonStanding, Gamepad2, Crosshair, PenLine, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, ExternalLink, Download, X, RefreshCw, Pencil, File, Plus, Minus, BookHeart, Timer, ListOrdered, CircleDot, Slash } from "lucide-react";
 import FeelLog from "@/components/feel/FeelLog";
 import TeeShotSimulator from "@/components/practice/TeeShotSimulator";
 import ApproachShotSimulator from "@/components/practice/ApproachShotSimulator";
 import LocalSwingAnalyzer from "@/components/practice/LocalSwingAnalyzer";
 import WedgeClockTool from "@/components/practice/WedgeClockTool";
+import BallSelector from "@/components/practice/BallSelector";
+import ShaftIdentifier from "@/components/practice/ShaftIdentifier";
 import RoutineBuilder from "@/components/routine/RoutineBuilder";
 import { OFFICIAL_DRILLS, DESCRIPTION_BY_DRILL_ID, type DrillRecord } from "@/data/official_drills";
 import DrillCard, { type FacilityType } from "@/components/DrillCard";
@@ -669,7 +671,7 @@ export default function PracticePage() {
   });
   const [totalPracticeMinutes, setTotalPracticeMinutes] = useState<number>(0);
   const [scheduleExpanded, setScheduleExpanded] = useState<boolean>(true); // Weekly schedule expanded state
-  const [openTool, setOpenTool] = useState<"planner" | "insights" | "library" | "combine" | "fuel" | "feel" | "arcade" | "approach" | "analyzer" | "wedge-clock" | "routine" | null>(null);
+  const [openTool, setOpenTool] = useState<"planner" | "insights" | "library" | "combine" | "fuel" | "feel" | "arcade" | "approach" | "analyzer" | "wedge-clock" | "ball-selector" | "shaft-identifier" | "routine" | null>(null);
   useEffect(() => {
     if (openTool) trackScreen(`practice-${openTool}`);
   }, [openTool]);
@@ -4305,6 +4307,86 @@ export default function PracticePage() {
                   <WedgeClockTool compact />
                   <Link
                     href="/practice/wedge-clock"
+                    className="mt-2 flex items-center justify-center gap-1 py-2 text-xs font-semibold text-[#014421] hover:underline"
+                  >
+                    Open full screen
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            <div id="ball-selector-section" className="scroll-mt-24 rounded-xl bg-gray-50">
+              <button
+                type="button"
+                onClick={() => setOpenTool((t) => (t === "ball-selector" ? null : "ball-selector"))}
+                aria-expanded={openTool === "ball-selector"}
+                className="flex w-full items-center gap-3 p-3 text-left"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#014421]/10">
+                  <CircleDot className="h-4 w-4 text-[#014421]" aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                    Ball Selector
+                    <span className="rounded bg-[#FFA500]/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#c77c00]">
+                      Beta
+                    </span>
+                  </span>
+                  <span className="block text-xs text-gray-500">
+                    Speed, carry (m/yd) &amp; spin prefs → suggested golf balls
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${openTool === "ball-selector" ? "rotate-180" : ""}`}
+                  aria-hidden
+                />
+              </button>
+              {openTool === "ball-selector" && (
+                <div className="border-t border-gray-200 px-3 pb-3 pt-3">
+                  <BallSelector compact />
+                  <Link
+                    href="/practice/ball-selector"
+                    className="mt-2 flex items-center justify-center gap-1 py-2 text-xs font-semibold text-[#014421] hover:underline"
+                  >
+                    Open full screen
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            <div id="shaft-identifier-section" className="scroll-mt-24 rounded-xl bg-gray-50">
+              <button
+                type="button"
+                onClick={() => setOpenTool((t) => (t === "shaft-identifier" ? null : "shaft-identifier"))}
+                aria-expanded={openTool === "shaft-identifier"}
+                className="flex w-full items-center gap-3 p-3 text-left"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#014421]/10">
+                  <Slash className="h-4 w-4 text-[#014421]" aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                    Shaft Identifier
+                    <span className="rounded bg-[#FFA500]/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#c77c00]">
+                      Beta
+                    </span>
+                  </span>
+                  <span className="block text-xs text-gray-500">
+                    Look up bend profile, launch, spin &amp; stiffness
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${openTool === "shaft-identifier" ? "rotate-180" : ""}`}
+                  aria-hidden
+                />
+              </button>
+              {openTool === "shaft-identifier" && (
+                <div className="border-t border-gray-200 px-3 pb-3 pt-3">
+                  <ShaftIdentifier compact />
+                  <Link
+                    href="/practice/shaft-identifier"
                     className="mt-2 flex items-center justify-center gap-1 py-2 text-xs font-semibold text-[#014421] hover:underline"
                   >
                     Open full screen
