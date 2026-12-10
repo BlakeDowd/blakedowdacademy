@@ -19,9 +19,35 @@ export async function requireCoach(request?: Request) {
   return data.user;
 }
 
+type DiaryBookingRow = {
+  id: string;
+  starts_at: string;
+  ends_at: string;
+  status: string;
+  note: string | null;
+  focus?: string | null;
+  social_handle?: string | null;
+  offer_id: string;
+  customer_id: string;
+  fee_order_id: string | null;
+};
+
+type OpenCreditRow = {
+  id: string;
+  code: string;
+  remaining: number;
+  recipient_name: string | null;
+  recipient_email: string | null;
+  offer_id: string;
+  created_at: string;
+  expires_at: string | null;
+  note?: string | null;
+  source?: string | null;
+};
+
 async function loadDiaryBookings(db: ReturnType<typeof bookingDb>, from: string, to: string) {
   const extras = [", focus, social_handle", ", focus", ""];
-  let last: Awaited<ReturnType<typeof selectDiary>> | null = null;
+  let last: { data: DiaryBookingRow[] | null; error: { message: string } | null } | null = null;
   for (const extra of extras) {
     last = await selectDiary(db, from, to, extra);
     if (!last.error || !/focus|social_handle/i.test(last.error.message)) return last;
@@ -29,14 +55,19 @@ async function loadDiaryBookings(db: ReturnType<typeof bookingDb>, from: string,
   return last!;
 }
 
-function selectDiary(db: ReturnType<typeof bookingDb>, from: string, to: string, extra: string) {
-  return db
+async function selectDiary(db: ReturnType<typeof bookingDb>, from: string, to: string, extra: string) {
+  // Dynamic column lists break Supabase's generated select parser — cast the row shape.
+  const result = await db
     .from("bookings")
     .select(`id, starts_at, ends_at, status, note${extra}, offer_id, customer_id, fee_order_id`)
     .in("status", ["confirmed", "held", "noshow"])
     .gte("starts_at", from)
     .lte("starts_at", to)
     .order("starts_at");
+  return {
+    data: (result.data ?? null) as DiaryBookingRow[] | null,
+    error: result.error,
+  };
 }
 
 async function loadOpenCredits(db: ReturnType<typeof bookingDb>) {
@@ -46,13 +77,16 @@ async function loadOpenCredits(db: ReturnType<typeof bookingDb>) {
     .gt("remaining", 0)
     .order("created_at", { ascending: false })
     .limit(200);
-  if (!full.error || !/note|source/i.test(full.error.message)) return full;
-  return db
+  if (!full.error || !/note|source/i.test(full.error.message)) {
+    return { data: (full.data ?? null) as OpenCreditRow[] | null, error: full.error };
+  }
+  const basic = await db
     .from("booking_credits")
     .select("id, code, remaining, recipient_name, recipient_email, offer_id, created_at, expires_at")
     .gt("remaining", 0)
     .order("created_at", { ascending: false })
     .limit(200);
+  return { data: (basic.data ?? null) as OpenCreditRow[] | null, error: basic.error };
 }
 
 export async function loadAgenda(origin: string) {

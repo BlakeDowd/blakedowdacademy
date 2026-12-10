@@ -203,6 +203,7 @@ function headerKey(value: string) {
   if (["appointment id", "id", "acuity id"].includes(header)) return "id";
   if (["canceled", "cancelled"].includes(header)) return "canceled";
   if (["status"].includes(header)) return "status";
+  if (["code", "certificate", "gift code", "voucher", "voucher code"].includes(header)) return "code";
   return "";
 }
 
