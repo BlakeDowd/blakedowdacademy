@@ -25,7 +25,13 @@ import {
   parseLocalYmd,
   todayYmd,
 } from "@/lib/invoice/math";
-import type { InvoiceDraft, InvoiceHistoryEntry, InvoiceLineItem } from "@/lib/invoice/types";
+import type {
+  InvoiceDraft,
+  InvoiceHistoryEntry,
+  InvoiceLineItem,
+  InvoiceLineKind,
+  InvoiceSavedCustom,
+} from "@/lib/invoice/types";
 
 const CLINIC_EMAILS_KEY = "clinic-saved-emails";
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] as const;
@@ -61,9 +67,11 @@ function monthCells(year: number, monthIndex: number): Array<{ ymd: string; day:
 function LessonMonthPicker({
   selected,
   onToggle,
+  hint = "Tap every lesson day · {count} selected",
 }: {
   selected: string[];
   onToggle: (ymd: string) => void;
+  hint?: string;
 }) {
   const selectedSet = useMemo(() => new Set(selected), [selected]);
   const seed = selected[0] ? parseLocalYmd(selected[0]) : new Date();
@@ -133,7 +141,7 @@ function LessonMonthPicker({
         })}
       </div>
       <p className="mt-2 text-center text-[11px] text-stone-500">
-        Tap every lesson day for this junior · {selected.length} selected
+        {hint.replace("{count}", String(selected.length))}
       </p>
     </div>
   );
@@ -146,8 +154,13 @@ function emptyLine(partial?: Partial<InvoiceLineItem>): InvoiceLineItem {
     dates: [],
     quantity: 1,
     unitPrice: INVOICE_DEFAULTS.unitPrice,
+    kind: "custom",
     ...partial,
   };
+}
+
+function lineKind(line: InvoiceLineItem): InvoiceLineKind {
+  return line.kind ?? "custom";
 }
 
 function readNextNumber(): number {
@@ -216,7 +229,7 @@ function writeJuniors(names: string[]) {
   window.localStorage.setItem(INVOICE_STORAGE.juniors, JSON.stringify(names));
 }
 
-function mergeJuniorNames(...lists: Array<string[] | undefined>): string[] {
+function mergeNames(...lists: Array<string[] | undefined>): string[] {
   const seen = new Set<string>();
   const names: string[] = [];
   for (const list of lists) {
@@ -229,6 +242,72 @@ function mergeJuniorNames(...lists: Array<string[] | undefined>): string[] {
     }
   }
   return names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+}
+
+function readAdults(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(INVOICE_STORAGE.adults) || "[]");
+    if (!Array.isArray(parsed)) return [];
+    return mergeNames(parsed.map((item) => String(item ?? "")));
+  } catch {
+    return [];
+  }
+}
+
+function writeAdults(names: string[]) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(INVOICE_STORAGE.adults, JSON.stringify(names));
+}
+
+function readCustoms(): InvoiceSavedCustom[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(INVOICE_STORAGE.customs) || "[]");
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const rows: InvoiceSavedCustom[] = [];
+    for (const item of parsed) {
+      const description = normalizeJuniorName(String((item as InvoiceSavedCustom)?.description ?? ""));
+      const key = description.toLowerCase();
+      const unitPrice = Number((item as InvoiceSavedCustom)?.unitPrice);
+      if (!description || isPresetDescription(description) || seen.has(key)) continue;
+      seen.add(key);
+      rows.push({
+        description,
+        unitPrice: Number.isFinite(unitPrice) && unitPrice >= 0 ? unitPrice : INVOICE_DEFAULTS.unitPrice,
+      });
+    }
+    return rows.sort((a, b) =>
+      a.description.localeCompare(b.description, undefined, { sensitivity: "base" }),
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeCustoms(rows: InvoiceSavedCustom[]) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(INVOICE_STORAGE.customs, JSON.stringify(rows.slice(0, 80)));
+}
+
+function mergeCustoms(...lists: Array<InvoiceSavedCustom[] | undefined>): InvoiceSavedCustom[] {
+  const map = new Map<string, InvoiceSavedCustom>();
+  for (const list of lists) {
+    for (const item of list ?? []) {
+      const description = normalizeJuniorName(item.description);
+      const key = description.toLowerCase();
+      if (!description || isPresetDescription(description)) continue;
+      const unitPrice = Number(item.unitPrice);
+      map.set(key, {
+        description,
+        unitPrice: Number.isFinite(unitPrice) && unitPrice >= 0 ? unitPrice : INVOICE_DEFAULTS.unitPrice,
+      });
+    }
+  }
+  return [...map.values()].sort((a, b) =>
+    a.description.localeCompare(b.description, undefined, { sensitivity: "base" }),
+  );
 }
 
 function readDraft(): InvoiceDraft | null {
@@ -306,6 +385,8 @@ export default function CoachInvoicePage() {
   const [emailNote, setEmailNote] = useState("");
   const [savedEmails, setSavedEmails] = useState<string[]>([]);
   const [savedJuniors, setSavedJuniors] = useState<string[]>([]);
+  const [savedAdults, setSavedAdults] = useState<string[]>([]);
+  const [savedCustoms, setSavedCustoms] = useState<InvoiceSavedCustom[]>([]);
   const [history, setHistory] = useState<InvoiceHistoryEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -324,15 +405,31 @@ export default function CoachInvoicePage() {
     setSavedEmails(readClinicEmails());
     const historyRows = readHistory();
     setHistory(historyRows);
-    const fromHistory = historyRows.flatMap((row) => row.draft.lines.map((line) => line.description));
+    const historyJuniors = historyRows.flatMap((row) =>
+      row.draft.lines.filter((line) => lineKind(line) === "junior").map((line) => line.description),
+    );
+    const historyAdults = historyRows.flatMap((row) =>
+      row.draft.lines.filter((line) => lineKind(line) === "adult").map((line) => line.description),
+    );
+    const historyCustoms = historyRows.flatMap((row) =>
+      row.draft.lines
+        .filter((line) => lineKind(line) === "custom")
+        .map((line) => ({ description: line.description, unitPrice: line.unitPrice })),
+    );
     const stored = readJuniors();
-    const juniors = mergeJuniorNames(
+    const juniors = mergeNames(
       stored.names,
-      fromHistory,
+      historyJuniors,
       stored.existed ? [] : [...INVOICE_DEFAULT_JUNIORS],
     );
     writeJuniors(juniors);
     setSavedJuniors(juniors);
+    const adults = mergeNames(readAdults(), historyAdults);
+    writeAdults(adults);
+    setSavedAdults(adults);
+    const customs = mergeCustoms(readCustoms(), historyCustoms);
+    writeCustoms(customs);
+    setSavedCustoms(customs);
     const saved = readDraft();
     setDraft(saved ?? freshDraft());
   }, [user, loading, router]);
@@ -350,33 +447,56 @@ export default function CoachInvoicePage() {
     [savedEmails, selectedEmails],
   );
 
-  const rememberJunior = useCallback((raw: string) => {
-    const name = normalizeJuniorName(raw);
+  const rememberLine = useCallback((line: Pick<InvoiceLineItem, "description" | "unitPrice" | "kind">) => {
+    const name = normalizeJuniorName(line.description);
     if (!name || isPresetDescription(name)) return;
-    setSavedJuniors((prev) => {
-      const next = mergeJuniorNames(prev, [name]);
-      writeJuniors(next);
+    const kind = line.kind ?? "custom";
+    if (kind === "junior") {
+      setSavedJuniors((prev) => {
+        const next = mergeNames(prev, [name]);
+        writeJuniors(next);
+        return next;
+      });
+      return;
+    }
+    if (kind === "adult") {
+      setSavedAdults((prev) => {
+        const next = mergeNames(prev, [name]);
+        writeAdults(next);
+        return next;
+      });
+      return;
+    }
+    setSavedCustoms((prev) => {
+      const next = mergeCustoms(prev, [{ description: name, unitPrice: line.unitPrice }]);
+      writeCustoms(next);
       return next;
     });
   }, []);
 
   const updateLine = useCallback(
     (id: string, patch: Partial<InvoiceLineItem>) => {
-      if (typeof patch.description === "string") rememberJunior(patch.description);
       setDraft((prev) => {
         if (!prev) return prev;
         return {
           ...prev,
-          lines: prev.lines.map((line) => (line.id === id ? { ...line, ...patch } : line)),
+          lines: prev.lines.map((line) => {
+            if (line.id !== id) return line;
+            const next = { ...line, ...patch };
+            if (typeof patch.description === "string" || typeof patch.unitPrice === "number") {
+              rememberLine(next);
+            }
+            return next;
+          }),
         };
       });
     },
-    [rememberJunior],
+    [rememberLine],
   );
 
   const addLine = (partial?: Partial<InvoiceLineItem>) => {
     const line = emptyLine(partial);
-    if (line.description) rememberJunior(line.description);
+    if (line.description) rememberLine(line);
     setDraft((prev) => (prev ? { ...prev, lines: [...prev.lines, line] } : prev));
     setEditingId(line.id);
     setError(null);
@@ -384,7 +504,21 @@ export default function CoachInvoicePage() {
   };
 
   const addJuniorLine = (name: string) => {
-    addLine({ description: name, quantity: 0, dates: [] });
+    addLine({ description: name, quantity: 0, dates: [], kind: "junior" });
+  };
+
+  const addAdultLine = (name = "") => {
+    addLine({ description: name, quantity: 0, dates: [], kind: "adult" });
+  };
+
+  const addCustomLine = (item?: Partial<InvoiceSavedCustom>) => {
+    addLine({
+      description: item?.description ?? "",
+      quantity: 1,
+      dates: [],
+      unitPrice: item?.unitPrice ?? INVOICE_DEFAULTS.unitPrice,
+      kind: "custom",
+    });
   };
 
   const deleteSavedJunior = (name: string) => {
@@ -392,6 +526,24 @@ export default function CoachInvoicePage() {
     setSavedJuniors((prev) => {
       const next = prev.filter((item) => item.toLowerCase() !== name.toLowerCase());
       writeJuniors(next);
+      return next;
+    });
+  };
+
+  const deleteSavedAdult = (name: string) => {
+    if (!window.confirm(`Delete saved adult ${name}?`)) return;
+    setSavedAdults((prev) => {
+      const next = prev.filter((item) => item.toLowerCase() !== name.toLowerCase());
+      writeAdults(next);
+      return next;
+    });
+  };
+
+  const deleteSavedCustom = (description: string) => {
+    if (!window.confirm(`Delete saved line "${description}"?`)) return;
+    setSavedCustoms((prev) => {
+      const next = prev.filter((item) => item.description.toLowerCase() !== description.toLowerCase());
+      writeCustoms(next);
       return next;
     });
   };
@@ -543,14 +695,7 @@ export default function CoachInvoicePage() {
         writeHistory(next);
         return next;
       });
-      setSavedJuniors((prev) => {
-        const next = mergeJuniorNames(
-          prev,
-          snapshot.lines.map((line) => line.description),
-        );
-        writeJuniors(next);
-        return next;
-      });
+      for (const line of snapshot.lines) rememberLine(line);
 
       const next = sentNumber + 1;
       writeNextNumber(next);
@@ -674,11 +819,27 @@ export default function CoachInvoicePage() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => addLine({ description: "", quantity: 0, dates: [] })}
+              onClick={() => addLine({ description: "", quantity: 0, dates: [], kind: "junior" })}
               className="inline-flex items-center gap-1.5 rounded-full bg-[#014421] px-3 py-2 text-xs font-semibold text-white"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden />
-              New junior
+              Junior
+            </button>
+            <button
+              type="button"
+              onClick={() => addAdultLine()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#014421] px-3 py-2 text-xs font-semibold text-white"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden />
+              Adult lesson
+            </button>
+            <button
+              type="button"
+              onClick={() => addCustomLine()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#014421] bg-white px-3 py-2 text-xs font-semibold text-[#014421]"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden />
+              Custom line
             </button>
             <button
               type="button"
@@ -687,6 +848,7 @@ export default function CoachInvoicePage() {
                   description: "Junior Thursday Training Per Hour",
                   quantity: 0,
                   dates: [],
+                  kind: "custom",
                 })
               }
               className="rounded-full border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-700"
@@ -700,6 +862,7 @@ export default function CoachInvoicePage() {
                   description: "Cadet Training",
                   quantity: 1.5,
                   dates: [],
+                  kind: "custom",
                 })
               }
               className="rounded-full border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-700"
@@ -740,14 +903,83 @@ export default function CoachInvoicePage() {
             </div>
           ) : null}
 
+          {savedAdults.length > 0 ? (
+            <div className="rounded-2xl border border-stone-200 bg-white p-3 shadow-sm">
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-stone-400">
+                Saved adults · tap to add
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {savedAdults.map((name) => (
+                  <span
+                    key={name}
+                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-stone-200 bg-stone-50 pl-3 pr-1 py-1"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => addAdultLine(name)}
+                      className="truncate text-xs font-semibold text-stone-800"
+                    >
+                      {name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteSavedAdult(name)}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-stone-400 hover:bg-white hover:text-red-600"
+                      aria-label={`Delete saved adult ${name}`}
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {savedCustoms.length > 0 ? (
+            <div className="rounded-2xl border border-stone-200 bg-white p-3 shadow-sm">
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-stone-400">
+                Saved custom lines · tap to add
+              </p>
+              <ul className="space-y-1.5">
+                {savedCustoms.map((item) => (
+                  <li
+                    key={item.description}
+                    className="flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => addCustomLine(item)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <span className="block truncate text-xs font-semibold text-stone-800">
+                        {item.description}
+                      </span>
+                      <span className="text-[11px] text-stone-500">{money(item.unitPrice)} each</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteSavedCustom(item.description)}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-400 hover:bg-white hover:text-red-600"
+                      aria-label={`Delete saved line ${item.description}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
           {draft.lines.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-stone-200 bg-stone-50 px-4 py-6 text-center text-sm text-stone-500">
-              No lines yet. Add a junior, then tap every lesson day they had this month.
+              Add a junior, adult lesson, or any custom line with your own amount.
             </p>
           ) : (
             <ul className="space-y-2">
               {draft.lines.map((line) => {
                 const open = editingId === line.id;
+                const kind = lineKind(line);
+                const isPerson = kind === "junior" || kind === "adult";
                 return (
                   <li
                     key={line.id}
@@ -762,12 +994,14 @@ export default function CoachInvoicePage() {
                     >
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-bold text-stone-900">
-                          {line.description.trim() || "Untitled"}
+                          {line.description.trim() || (kind === "adult" ? "Adult lesson" : kind === "junior" ? "Junior" : "Custom line")}
                         </span>
                         <span className="mt-0.5 block text-xs text-stone-500">
                           {line.dates.length > 0
                             ? `${line.dates.length} lesson${line.dates.length === 1 ? "" : "s"} · ${line.dates.map(formatLessonDate).join(" · ")}`
-                            : "Tap to pick lesson dates"}
+                            : isPerson
+                              ? "Tap to name + pick dates"
+                              : "Tap to set description, qty & price"}
                         </span>
                       </span>
                       <span className="shrink-0 text-right">
@@ -782,45 +1016,27 @@ export default function CoachInvoicePage() {
                       <div className="space-y-3 border-t border-stone-100 px-4 pb-4 pt-3">
                         <label className="block">
                           <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-stone-400">
-                            Junior / description
+                            {kind === "junior"
+                              ? "Junior name"
+                              : kind === "adult"
+                                ? "Adult name"
+                                : "Description"}
                           </span>
                           <input
                             type="text"
                             value={line.description}
                             onChange={(e) => updateLine(line.id, { description: e.target.value })}
-                            placeholder="e.g. Sean Sammons"
+                            placeholder={
+                              kind === "junior"
+                                ? "e.g. Sean Sammons"
+                                : kind === "adult"
+                                  ? "e.g. Jane Smith"
+                                  : "e.g. Charity Golf Day"
+                            }
                             className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-3 text-base text-stone-900 outline-none focus:border-[#014421]"
                             autoFocus={!line.description}
                           />
                         </label>
-
-                        <div>
-                          <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wide text-stone-400">
-                            Lesson dates this month
-                          </span>
-                          <LessonMonthPicker
-                            selected={line.dates}
-                            onToggle={(ymd) => toggleDateOnLine(line.id, ymd)}
-                          />
-                          {line.dates.length > 0 ? (
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              {line.dates.map((ymd) => (
-                                <button
-                                  key={ymd}
-                                  type="button"
-                                  onClick={() => removeDate(line.id, ymd)}
-                                  className="inline-flex items-center gap-1 rounded-full bg-[#014421]/10 px-2.5 py-1.5 text-xs font-semibold text-[#014421]"
-                                >
-                                  {formatLessonDate(ymd)}
-                                  <X className="h-3 w-3 opacity-60" aria-hidden />
-                                </button>
-                              ))}
-                            </div>
-                          ) : null}
-                          <p className="mt-1.5 text-[11px] text-stone-400">
-                            Quantity follows the dates you tap. Override below only for hours (e.g. Cadet 1½).
-                          </p>
-                        </div>
 
                         <div className="grid grid-cols-2 gap-3">
                           <label className="block">
@@ -841,7 +1057,7 @@ export default function CoachInvoicePage() {
                           </label>
                           <label className="block">
                             <span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-stone-400">
-                              Price (inc GST)
+                              Price each (inc GST)
                             </span>
                             <input
                               type="number"
@@ -857,6 +1073,44 @@ export default function CoachInvoicePage() {
                               className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-3 text-base text-stone-900 outline-none focus:border-[#014421]"
                             />
                           </label>
+                        </div>
+                        <p className="text-xs font-semibold text-stone-700">
+                          Line total: {money(lineTotal(line))}
+                        </p>
+
+                        <div>
+                          <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wide text-stone-400">
+                            {isPerson ? "Lesson dates" : "Dates (optional)"}
+                          </span>
+                          <LessonMonthPicker
+                            selected={line.dates}
+                            onToggle={(ymd) => toggleDateOnLine(line.id, ymd)}
+                            hint={
+                              isPerson
+                                ? "Tap every lesson day · {count} selected"
+                                : "Optional dates · {count} selected"
+                            }
+                          />
+                          {line.dates.length > 0 ? (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {line.dates.map((ymd) => (
+                                <button
+                                  key={ymd}
+                                  type="button"
+                                  onClick={() => removeDate(line.id, ymd)}
+                                  className="inline-flex items-center gap-1 rounded-full bg-[#014421]/10 px-2.5 py-1.5 text-xs font-semibold text-[#014421]"
+                                >
+                                  {formatLessonDate(ymd)}
+                                  <X className="h-3 w-3 opacity-60" aria-hidden />
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                          <p className="mt-1.5 text-[11px] text-stone-400">
+                            {isPerson
+                              ? "Quantity follows dates you tap — override above if needed."
+                              : "Set quantity and price above. Dates only if you want them on the invoice."}
+                          </p>
                         </div>
 
                         <p className="rounded-xl bg-stone-50 px-3 py-2 text-xs text-stone-600">

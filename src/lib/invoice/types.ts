@@ -1,12 +1,22 @@
+export type InvoiceLineKind = "junior" | "adult" | "custom";
+
 export type InvoiceLineItem = {
   id: string;
   /** Student name or item label, e.g. "Sean Sammons" or "Junior Thursday Training Per Hour". */
   description: string;
-  /** Lesson / session dates as YYYY-MM-DD (local). Quantity defaults to this count. */
+  /** Lesson / session dates as YYYY-MM-DD (local). Quantity defaults to this count when present. */
   dates: string[];
   /** Billed units (lessons or hours). Editable when it differs from date count. */
   quantity: number;
   /** Unit price including GST. */
+  unitPrice: number;
+  /** How the line was added — drives phone editing hints. */
+  kind?: InvoiceLineKind;
+};
+
+/** Reusable custom invoice row (description + default price). */
+export type InvoiceSavedCustom = {
+  description: string;
   unitPrice: number;
 };
 

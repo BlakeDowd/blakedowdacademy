@@ -36,12 +36,15 @@ function cleanLines(value: unknown): InvoiceLineItem[] {
         : [];
       const quantity = Number(item.quantity);
       const unitPrice = Number(item.unitPrice);
+      const kind =
+        item.kind === "junior" || item.kind === "adult" || item.kind === "custom" ? item.kind : undefined;
       return {
         id: String(item.id ?? `line-${index}`),
         description: String(item.description ?? "").trim(),
         dates,
         quantity: Number.isFinite(quantity) && quantity > 0 ? quantity : dates.length || 1,
         unitPrice: Number.isFinite(unitPrice) && unitPrice >= 0 ? unitPrice : INVOICE_DEFAULTS.unitPrice,
+        ...(kind ? { kind } : {}),
       };
     })
     .filter((line) => line.description.length > 0);

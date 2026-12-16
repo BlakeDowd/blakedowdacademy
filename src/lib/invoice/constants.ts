@@ -22,6 +22,8 @@ export const INVOICE_STORAGE = {
   nextNumber: "coach-invoice-next-number",
   history: "coach-invoice-history",
   juniors: "coach-invoice-juniors",
+  adults: "coach-invoice-adults",
+  customs: "coach-invoice-customs",
 } as const;
 
 /** Preset line descriptions that are not junior names. */
