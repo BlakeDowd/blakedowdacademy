@@ -61,6 +61,7 @@ async function send(params: {
   text: string;
   html?: string;
   replyTo?: string;
+  attachments?: { filename: string; content: string }[];
 }): Promise<{ ok: boolean; error?: string }> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const recipients = params.to.map((item) => item.trim()).filter(Boolean);
@@ -78,12 +79,48 @@ async function send(params: {
       subject: params.subject,
       text: params.text,
       ...(params.html ? { html: params.html } : {}),
+      ...(params.attachments?.length ? { attachments: params.attachments } : {}),
     }),
   });
   if (res.ok) return { ok: true };
   const body = (await res.json().catch(() => ({}))) as { message?: string };
   console.warn("[booking email]", res.status, body.message || res.statusText);
   return { ok: false, error: body.message || `Email failed (${res.status}).` };
+}
+
+export async function sendInvoiceEmail(args: {
+  to: string[];
+  invoiceNumber: number;
+  billTo: string;
+  totalLabel: string;
+  note?: string;
+  pdfBase64: string;
+  filename: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const clubs = args.to
+    .map((item) => item.trim().toLowerCase())
+    .filter((item, index, list) => item.includes("@") && list.indexOf(item) === index);
+  const coach = coachInbox().trim().toLowerCase();
+  const text = [
+    `Hi,`,
+    "",
+    `Please find attached Tax Invoice ${args.invoiceNumber} for ${args.billTo}.`,
+    `Balance due: ${args.totalLabel}.`,
+    args.note?.trim() || "",
+    "",
+    `Blake · ${COACH_PHONE}`,
+    COACH_EMAIL,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return send({
+    to: clubs,
+    bcc: coach && !clubs.includes(coach) ? [coach] : undefined,
+    replyTo: coachInbox(),
+    subject: `Tax Invoice ${args.invoiceNumber} · Blake Dowd Golf`,
+    text,
+    attachments: [{ filename: args.filename, content: args.pdfBase64 }],
+  });
 }
 
 export async function sendBookingEmails(mail: BookingMail, origin: string) {

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Calendar, ChevronRight, GraduationCap, Loader2, Plus, Search, Sparkles, UserPlus } from "lucide-react";
+import { ArrowLeft, Calendar, ChevronRight, FileText, GraduationCap, Loader2, Plus, Search, Sparkles, UserPlus } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { initials } from "@/components/coach/CoachReportParts";
@@ -131,56 +131,92 @@ export default function CoachesDashboard() {
   const busy = loading || profileLoading || isLoading;
 
   return (
-    <div className="mx-auto flex w-full min-w-0 max-w-md flex-col overflow-x-hidden bg-stone-50">
-      <header className="shrink-0 px-4 pt-4">
+    <div className="coach-report-page mx-auto flex w-full min-w-0 max-w-md flex-col overflow-x-hidden">
+      <header className="shrink-0 border-b border-[#014421]/10 bg-[#014421] px-4 pb-5 pt-4">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 py-1.5 pr-2 text-sm font-semibold text-stone-600 hover:text-stone-900"
+          className="inline-flex items-center gap-1.5 py-1.5 pr-2 text-sm font-semibold text-white hover:text-white"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden />
           Home
         </Link>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-stone-900">Player reports</h1>
-        <p className="mt-0.5 text-sm text-stone-500">
-          {busy ? "Loading players…" : `${players.length} ${players.length === 1 ? "player" : "players"} · tap one for their full report`}
+        <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.12em] text-[#FFC966]">
+          Session start
         </p>
-        <Link
-          href="/dashboard/coach/bookings"
-          className="mt-3 flex w-full items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 shadow-sm transition-colors hover:bg-stone-50"
-        >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#014421]/10">
-            <Calendar className="h-5 w-5 text-[#014421]" aria-hidden />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-bold text-stone-900">Diary</span>
-            <span className="block truncate text-xs text-stone-500">Day, week, and month calendar</span>
-          </span>
-          <ChevronRight className="h-4 w-4 shrink-0 text-stone-300" aria-hidden />
-        </Link>
-        <Link
-          href="/dashboard/coach/cadet"
-          className="mt-3 flex w-full items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 shadow-sm transition-colors hover:bg-stone-50"
-        >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#014421]/10">
-            <GraduationCap className="h-5 w-5 text-[#014421]" aria-hidden />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-bold text-stone-900">Cadet Program</span>
-            <span className="block truncate text-xs text-stone-500">Skill board · draft · coach only</span>
-          </span>
-          <ChevronRight className="h-4 w-4 shrink-0 text-stone-300" aria-hidden />
-        </Link>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight text-white">
+          Player reports
+        </h1>
+        <p className="mt-1 text-sm font-medium text-white">
+          {busy
+            ? "Loading players…"
+            : `${players.length} ${players.length === 1 ? "player" : "players"} · tap one to see what they’ve entered`}
+        </p>
       </header>
 
       <div className="w-full flex-1 px-4 pb-32 pt-4">
-        <div className="relative">
+        <div className="space-y-2">
+          <Link
+            href="/dashboard/coach/bookings"
+            className="coach-report-panel flex w-full items-center gap-3 rounded-2xl px-4 py-3 transition-colors hover:bg-white"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#014421]/10">
+              <Calendar className="h-5 w-5 text-[#014421]" aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold text-stone-900">Diary</span>
+              <span className="block truncate text-xs text-stone-500">Day, week, and month calendar</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-stone-300" aria-hidden />
+          </Link>
+          <Link
+            href="/dashboard/coach/clinic"
+            className="coach-report-panel flex w-full items-center gap-3 rounded-2xl px-4 py-3 transition-colors hover:bg-white"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#014421]/10">
+              <GraduationCap className="h-5 w-5 text-[#014421]" aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold text-stone-900">Junior clinic</span>
+              <span className="block truncate text-xs text-stone-500">Thursday roll and the club email</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-stone-300" aria-hidden />
+          </Link>
+          <Link
+            href="/dashboard/coach/invoice"
+            className="coach-report-panel flex w-full items-center gap-3 rounded-2xl px-4 py-3 transition-colors hover:bg-white"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#014421]/10">
+              <FileText className="h-5 w-5 text-[#014421]" aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold text-stone-900">Invoice</span>
+              <span className="block truncate text-xs text-stone-500">Build and email the club tax invoice</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-stone-300" aria-hidden />
+          </Link>
+          <Link
+            href="/dashboard/coach/cadet"
+            className="coach-report-panel flex w-full items-center gap-3 rounded-2xl px-4 py-3 transition-colors hover:bg-white"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#014421]/10">
+              <GraduationCap className="h-5 w-5 text-[#014421]" aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold text-stone-900">Cadet Program</span>
+              <span className="block truncate text-xs text-stone-500">Skill board · draft · coach only</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-stone-300" aria-hidden />
+          </Link>
+        </div>
+
+        <div className="relative mt-4">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" aria-hidden />
           <input
             type="search"
             placeholder="Search players"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-xl border border-stone-200 bg-white py-2.5 pl-9 pr-3 text-sm text-stone-900 shadow-sm outline-none focus:border-[#014421]"
+            className="w-full rounded-xl border border-[#014421]/15 bg-white/95 py-2.5 pl-9 pr-3 text-sm text-stone-900 shadow-sm outline-none focus:border-[#014421]"
           />
         </div>
 
@@ -288,11 +324,11 @@ export default function CoachesDashboard() {
           <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p>
         )}
 
-        <div className="mt-3 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
+        <div className="coach-report-panel mt-3 overflow-hidden rounded-2xl">
           {busy ? (
             <p className="flex items-center justify-center gap-2 py-10 text-sm text-stone-500">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-              Loading players…
+              Loading roster…
             </p>
           ) : filteredPlayers.length === 0 ? (
             <p className="py-10 text-center text-sm text-stone-500">
@@ -303,25 +339,29 @@ export default function CoachesDashboard() {
                   : "No players yet."}
             </p>
           ) : (
-            <ul className="divide-y divide-stone-100">
+            <ul className="divide-y divide-[#014421]/8">
               {filteredPlayers.map((player) => {
                 const name = player.full_name || "Unknown player";
                 return (
                   <li key={player.id}>
                     <Link
                       href={`/dashboard/coach/player/${player.id}`}
-                      className="flex min-w-0 items-center gap-3 px-4 py-3 transition-colors hover:bg-stone-50"
+                      className="coach-hub-player-row flex min-w-0 items-center gap-3 px-4 py-3.5 hover:bg-[rgba(1,68,33,0.04)]"
                     >
                       <span
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#014421]/10 text-sm font-bold text-[#014421]"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#014421] text-sm font-bold text-white"
                         aria-hidden
                       >
                         {initials(name)}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] font-semibold text-stone-900">{name}</span>
+                        <span className="block truncate text-[15px] font-semibold text-stone-900">
+                          {name}
+                        </span>
                         {player.email && <span className="block truncate text-xs text-stone-500">{player.email}</span>}
-                        <span className="block truncate text-xs text-stone-500">{playerMeta(player)}</span>
+                        <span className="block truncate text-xs text-stone-500">
+                          {playerMeta(player)}
+                        </span>
                         {groupsForPlayer(groupsState, player.id).length > 0 && (
                           <span className="mt-1 flex flex-wrap gap-1">
                             {groupsForPlayer(groupsState, player.id).map((g) => (
@@ -340,7 +380,10 @@ export default function CoachesDashboard() {
                           </span>
                         )}
                       </span>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-stone-300" aria-hidden />
+                      <span className="shrink-0 text-[11px] font-semibold text-[#014421]/60">
+                        Brief
+                      </span>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-[#014421]/35" aria-hidden />
                     </Link>
                   </li>
                 );

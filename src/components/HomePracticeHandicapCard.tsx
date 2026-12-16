@@ -54,15 +54,16 @@ function scaleFor(values: number[]) {
   return { lo, hi, at: (h: number) => ((h - lo) / (hi - lo)) * 100 };
 }
 
-/** Home card: playing handicap against practice handicap, with the gap and what it means. */
-export function HomePracticeHandicapCard() {
+/** Playing handicap vs practice handicap — used on the Practice page. */
+export function HomePracticeHandicapCard({ embedded = false }: { embedded?: boolean }) {
   const { user } = useAuth();
   const data = usePracticeHandicap(user?.id);
+  const shell = embedded ? "mb-6 w-full" : "mb-6 w-full px-4";
 
   if (!user?.id || data.status === "error") return null;
   if (data.status === "loading") {
     return (
-      <div className="mb-6 w-full px-4">
+      <div className={shell}>
         <div className="h-[260px] animate-pulse rounded-2xl border border-gray-100 bg-white shadow-sm" aria-hidden />
       </div>
     );
@@ -72,7 +73,7 @@ export function HomePracticeHandicapCard() {
 
   if (practice.overall == null) {
     return (
-      <div className="mb-6 w-full px-4">
+      <div className={shell}>
         <Link
           href="/practice?plan=combine"
           className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm transition-colors hover:bg-gray-50"
@@ -102,7 +103,7 @@ export function HomePracticeHandicapCard() {
   const bigGap = gap != null && Math.abs(gap) >= 3;
 
   return (
-    <div className="mb-6 w-full px-4">
+    <div className={shell}>
       <Link
         href="/profile?tab=practice"
         className="block rounded-2xl border border-gray-100 bg-white p-4 shadow-sm transition-colors hover:bg-gray-50/60"

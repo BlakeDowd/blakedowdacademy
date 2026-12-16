@@ -11,7 +11,8 @@ import ApproachShotSimulator from "@/components/practice/ApproachShotSimulator";
 import LocalSwingAnalyzer from "@/components/practice/LocalSwingAnalyzer";
 import WedgeClockTool from "@/components/practice/WedgeClockTool";
 import BallSelector from "@/components/practice/BallSelector";
-import ShaftIdentifier from "@/components/practice/ShaftIdentifier";
+import ShaftTools from "@/components/practice/ShaftTools";
+import { HomePracticeHandicapCard } from "@/components/HomePracticeHandicapCard";
 import RoutineBuilder from "@/components/routine/RoutineBuilder";
 import { OFFICIAL_DRILLS, DESCRIPTION_BY_DRILL_ID, type DrillRecord } from "@/data/official_drills";
 import DrillCard, { type FacilityType } from "@/components/DrillCard";
@@ -3493,6 +3494,7 @@ export default function PracticePage() {
           onOpenVideo={(url) => setYoutubeModal({ open: true, url })}
         />
 
+        <HomePracticeHandicapCard embedded />
 
         {/* XP / draw ticket toasts */}
         {xpNotification.show && (
@@ -4374,7 +4376,7 @@ export default function PracticePage() {
                     </span>
                   </span>
                   <span className="block text-xs text-gray-500">
-                    Look up bend profile, launch, spin &amp; stiffness
+                    Look up shafts or recommend from head, lie &amp; flight goals
                   </span>
                 </span>
                 <ChevronDown
@@ -4384,7 +4386,7 @@ export default function PracticePage() {
               </button>
               {openTool === "shaft-identifier" && (
                 <div className="border-t border-gray-200 px-3 pb-3 pt-3">
-                  <ShaftIdentifier compact />
+                  <ShaftTools compact />
                   <Link
                     href="/practice/shaft-identifier"
                     className="mt-2 flex items-center justify-center gap-1 py-2 text-xs font-semibold text-[#014421] hover:underline"

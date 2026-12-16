@@ -4,19 +4,12 @@
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState, useEffect, useRef, useMemo } from "react";
-import { useStats } from "@/contexts/StatsContext";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   Play,
   Flame,
-  Zap,
   Calendar,
-  TrendingUp,
-  Star,
-  Trophy,
   Target,
-  Activity,
-  Clock,
   X,
   BookOpen,
   Apple,
@@ -34,7 +27,6 @@ import {
   Timer,
   Camera,
   Loader2,
-  ChevronDown,
   ChevronRight,
   PersonStanding,
   GraduationCap,
@@ -43,13 +35,13 @@ import {
   ListChecks,
   CircleDot,
   Slash,
+  FileText,
 } from "lucide-react";
 import { AddToHomeScreenGuide } from "@/components/AddToHomeScreenGuide";
 import { InstallAppPrompt } from "@/components/InstallAppPrompt";
 import { FeedbackBox } from "@/components/FeedbackBox";
 import { HomeWeekSchedule } from "@/components/HomeWeekSchedule";
 import { HomeCoachingCard } from "@/components/coaching/HomeCoachingCard";
-import { HomePracticeHandicapCard } from "@/components/HomePracticeHandicapCard";
 import { WeeklyGoalsBar } from "@/components/goals/WeeklyGoalsBar";
 import IconPicker from "@/components/IconPicker";
 import ProfileAvatar from "@/components/ProfileAvatar";
@@ -74,46 +66,21 @@ import { HomeCommunityCard } from "@/components/community/HomeCommunityCard";
 import { HomeGoldenFeelsCard } from "@/components/feel/HomeGoldenFeelsCard";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 const INSTALL_BANNER_DISMISSED_KEY = 'homeInstallBannerDismissed';
-const RECENT_ITEMS_SHOWN = 3;
-
-interface ActivityItem {
-  id: string;
-  type: 'drill' | 'video' | 'achievement' | 'round' | 'practice';
-  title: string;
-  date: string;
-  xp?: number;
-}
-
-interface CommunityRound {
-  id: string;
-  name: string;
-  course: string;
-  score: number;
-  badge?: string;
-  timeAgo: string;
-}
 
 export default function HomeDashboard() {
   const router = useRouter();
   
   // Re-initialize simply: Define const { user } = useAuth();
-  // Verify User Object: Make sure the user object from useAuth() is correctly identifying me so it can find my rounds in the database
   const { user, refreshUser, profileLoading } = useAuth();
-  
-  // Re-initialize simply: Define const { rounds = [] } = useStats();
-  const { rounds = [] } = useStats();
   
   // Verify User Object: Log user object to verify it's correctly identifying the user
   useEffect(() => {
     if (user?.id) {
       console.log('HomeDashboard: User object verified:', { id: user.id, email: user.email, fullName: user.fullName });
     } else {
-      console.warn('HomeDashboard: No user.id available - cannot filter rounds');
+      console.warn('HomeDashboard: No user.id available');
     }
   }, [user?.id]);
-  
-  // Wipe the variable 'ec': Completely remove any mention of ec or ed from this file
-  // All variables now use 'item' or 'round' - never 'ec' or 'ed'
   
   // Add Fetch Guard: Use useRef guards similar to Academy page to prevent loops
   const dataFetched = useRef(false);
@@ -125,19 +92,6 @@ export default function HomeDashboard() {
   // Note: AuthContext maps full_name from database to fullName property, but check both for compatibility
   // Safe Fallback: If a name isn't found, default to showing 'Golfer' instead of 'Member'
   const displayName = user?.fullName || (user as any)?.full_name || 'Golfer';
-  
-  // Use useMemo to safely calculate rounds count from useStats()
-  // Update HomeDashboard.tsx to use useStats() to get the actual rounds.length so the stats are dynamic instead of zero
-  // Make sure these are wrapped in the same useRef guards we used in the Academy to prevent any new loops
-  const userRoundsCount = useMemo(() => {
-    if (!rounds?.length || !user?.id) {
-      console.log('HomeDashboard: userRoundsCount - no rounds or user.id');
-      return 0;
-    }
-    const userRounds = rounds.filter((round: any) => round?.user_id === user.id);
-    console.log('HomeDashboard: userRoundsCount calculated:', userRounds.length, 'rounds for user', user.id);
-    return userRounds.length;
-  }, [rounds, user?.id]);
   
   // Switch to camelCase: Create profile object with currentStreak (camelCase) to match the user object property name
   // The console logs show currentStreak is available in the user object (camelCase)
@@ -152,20 +106,7 @@ export default function HomeDashboard() {
       currentLevel: user?.currentLevel // Use synchronized currentLevel from user object
     };
   }, [user?.currentStreak, user?.totalXP, user?.currentLevel]);
-  
-  /** Personal rounds from StatsContext (already scoped to the signed-in user). */
-  const allRounds = (rounds || []) as any[];
-  
-  // Keep safeRounds for backward compatibility with other parts of the component
-  const safeRounds = useMemo(() => {
-    if (!user?.id) return [];
-    return allRounds.filter((round: any) => round?.user_id === user.id);
-  }, [allRounds, user?.id]);
 
-  // Kill the Freeze: Completely removed the useEffect that triggers the 'No rounds found' Toast
-  // This useEffect was causing an infinite loop that blocks the navigation bar
-  // Removed entirely to prevent navigation freeze
-  
   // Professional Wipe: Delete the entire getUserDisplayName function. Hard-code the name line to just say 'Member'
   // If I still see 'DEBUG' after this, I will know the deployment is failing
   
@@ -387,10 +328,7 @@ export default function HomeDashboard() {
     ? formatBunnyDuration(bunnyVideoMetadata.lengthSeconds)
     : "";
   const [featuredVideoExpanded, setFeaturedVideoExpanded] = useState(false);
-  const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const featuredThumbUrl = libraryThumbnailPath(featuredHome.bunnyVideoId);
-  const [recentActivities, setRecentActivities] = useState<ActivityItem[]>([]);
-  const [recentTab, setRecentTab] = useState<'activity' | 'myRounds'>('activity');
   const [leaderboardExpanded, setLeaderboardExpanded] = useState(false);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [installBannerHidden, setInstallBannerHidden] = useState(true);
@@ -442,133 +380,6 @@ export default function HomeDashboard() {
   const currentLevel = snapshotData?.current_level ?? profile?.currentLevel ?? user?.currentLevel ?? levelInfo.level;
   const xpRemaining = levelInfo.xpRemaining;
   
-  // Format time ago
-  const formatTimeAgo = (dateString: string): string => {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const inputDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-    const diffDays = Math.floor((today.getTime() - inputDate.getTime()) / 86400000);
-    const diffHours = Math.floor(diffMs / 3600000);
-    const diffMins = Math.floor(diffMs / 60000);
-    
-    const timeString = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-    
-    if (diffDays === 0) {
-      if (diffHours >= 1 && diffHours < 12) {
-        return `${diffHours} hour${diffHours === 1 ? '' : 's'} ago`;
-      }
-      if (diffMins < 60 && diffMins > 0) {
-        return `${diffMins} min${diffMins === 1 ? '' : 's'} ago`;
-      }
-      if (diffMins === 0) {
-        return 'Just now';
-      }
-      return `Today at ${timeString}`;
-    } else if (diffDays === 1) {
-      return `Yesterday at ${timeString}`;
-    } else {
-      return `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} at ${timeString}`;
-    }
-  };
-  
-  // Get icon for activity type
-  const getActivityIcon = (activity: ActivityItem) => {
-    if (activity.type === 'round') return Flag;
-    if (activity.type === 'drill') return Check;
-    if (activity.type === 'video') return Play;
-    if (activity.type === 'achievement') return Trophy;
-    return Clock; // default for practice
-  };
-  
-  // Get icon color for activity
-  const getActivityIconColor = (activity: ActivityItem) => {
-    if (activity.type === 'round') return '#014421';
-    if (activity.type === 'drill' || activity.type === 'video') return '#FFA500';
-    if (activity.type === 'achievement') return '#FFD700';
-    return '#014421';
-  };
-  
-  // Load recent activities
-  const loadRecentActivities = async () => {
-    if (typeof window === 'undefined' || !user?.id) return;
-    
-    try {
-      const { createClient } = await import("@/lib/supabase/client");
-      const supabase = createClient();
-      
-      const { data, error } = await supabase
-        .from('activity_logs')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(10);
-        
-      if (error) {
-        console.error('Error loading recent activities:', error);
-        return;
-      }
-      
-      if (data) {
-        const mappedActivities: ActivityItem[] = data.map(log => ({
-          id: log.id,
-          type: (log.activity_type ?? log.type) as any,
-          title: log.activity_title ?? log.title ?? '',
-          date: log.created_at
-        }));
-        
-        setRecentActivities(mappedActivities);
-      }
-    } catch (err) {
-      console.error('Failed to fetch activity logs:', err);
-    }
-  };
-  
-  // Check if round is personal best
-  const isPersonalBest = (round: { score?: number | null }): boolean => {
-    if (!safeRounds || safeRounds.length === 0) return false;
-    // Check Dashboard Fetch: Filter by score only, NOT by user_id - show all rounds from all users
-    // Profile Mapping: Rounds with user_id that doesn't exist in profiles will still show (with 'Unknown User')
-    const userRounds = safeRounds.filter((r: { score?: number | null; user_id?: string }) => {
-      // Filter by score only - don't filter by user_id
-      // This ensures rounds from all users (including those with missing profiles) are shown
-      return r.score !== null && r.score !== undefined;
-    });
-    if (userRounds.length === 0) return false;
-    // Bulletproof: Ensure we have valid scores before using Math.min
-    const scores = userRounds.map((r: { score?: number | null }) => r.score || 999).filter(s => s !== null && s !== undefined);
-    if (scores.length === 0) return false;
-    const bestScore = Math.min(...scores);
-    return round.score === bestScore;
-  };
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    // Fetch activities every time the component mounts or user ID changes
-    loadRecentActivities();
-    
-    // Listen for practice activity to refresh video
-    const handlePracticeUpdate = () => {
-      loadRecentActivities();
-    };
-    
-    // Listen for rounds updates
-    const handleRoundsUpdate = () => {
-      loadRecentActivities();
-    };
-    
-    window.addEventListener('practiceActivityUpdated', handlePracticeUpdate);
-    window.addEventListener('roundsUpdated', handleRoundsUpdate);
-
-    return () => {
-      window.removeEventListener('practiceActivityUpdated', handlePracticeUpdate);
-      window.removeEventListener('roundsUpdated', handleRoundsUpdate);
-    };
-  }, [user?.id, rounds?.length]);
-
   // Add Verification: Add a simple console.log to confirm it's no longer undefined
   // Switch to camelCase: Log profile.currentStreak (camelCase) to verify it matches the user object property
   console.log('Banner Displaying Streak:', profile?.currentStreak, 'user.currentStreak:', user?.currentStreak);
@@ -763,6 +574,19 @@ export default function HomeDashboard() {
               <ChevronRight className="h-5 w-5 shrink-0 text-stone-300" aria-hidden />
             </Link>
             <Link
+              href="/dashboard/coach/invoice"
+              className="flex w-full items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3.5 shadow-sm transition-colors hover:bg-stone-50"
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#014421]/10">
+                <FileText className="h-5 w-5 text-[#014421]" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-base font-bold text-stone-900">Invoice</span>
+                <span className="block truncate text-xs text-stone-500">Dates per student, then email the club PDF</span>
+              </span>
+              <ChevronRight className="h-5 w-5 shrink-0 text-stone-300" aria-hidden />
+            </Link>
+            <Link
               href="/dashboard/coach"
               className="flex w-full items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3.5 shadow-sm transition-colors hover:bg-stone-50"
             >
@@ -819,104 +643,86 @@ export default function HomeDashboard() {
           </div>
           <WeeklyGoalsBar href="/goals" />
 
-          <div>
-            <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-stone-400">Tools</p>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { label: 'Combine Tests', icon: Crosshair, onClick: () => router.push('/practice?plan=combine') },
-                { label: 'My Stats', icon: BarChart3, onClick: () => router.push('/stats') },
-                { label: 'Gym Planner', icon: Dumbbell, onClick: () => router.push('/weight-training') },
-              ].map(({ label, icon: Icon, onClick }) => (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={onClick}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-gray-100 bg-white px-1 py-3 text-center text-xs font-semibold leading-tight text-gray-700 shadow-sm transition-colors hover:bg-gray-50"
-                >
-                  <Icon className="h-5 w-5 text-[#014421]" aria-hidden />
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setMoreToolsOpen((open) => !open)}
-              aria-expanded={moreToolsOpen}
-              className="mt-2 flex w-full items-center justify-between rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-left shadow-sm transition-colors hover:bg-stone-50"
-            >
-              <span>
-                <span className="block text-sm font-bold text-stone-900">More tools</span>
-                <span className="block text-xs text-stone-500">Habits, year calendar, library, caddie and more</span>
-              </span>
-              <ChevronDown
-                className={`h-5 w-5 shrink-0 text-stone-400 transition-transform ${moreToolsOpen ? 'rotate-180' : ''}`}
-                aria-hidden
-              />
-            </button>
-
-            {moreToolsOpen && (
-              <div className="mt-2 overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm">
+          <div className="space-y-3">
+            <div>
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.14em] text-stone-400">Go to</p>
+              <div className="grid grid-cols-4 gap-2">
                 {(
                   [
-                    {
-                      title: 'Practice',
-                      items: [
-                        { label: 'Habit Tracker', icon: ListChecks, href: '/habits' },
-                        { label: 'Year Calendar', icon: Calendar, href: '/practice/year-calendar' },
-                        { label: 'Drill Library', icon: BookOpen, href: '/practice?plan=library' },
-                        { label: 'Fuel Planner', icon: Apple, href: '/practice?plan=fuel' },
-                        { label: 'Mobility Screen', icon: PersonStanding, href: '/practice/mobility-screen' },
-                      ],
-                    },
-                    {
-                      title: 'On-course',
-                      items: [
-                        { label: 'Virtual Caddie', icon: Bot, href: '/virtual-caddie' },
-                        { label: 'Putt Calculator', icon: Ruler, href: '/putting-calculator' },
-                        { label: 'Approach Shot Sim', icon: Target, href: '/practice/approach-shot-simulator' },
-                        { label: 'Ball Selector', icon: CircleDot, href: '/practice/ball-selector' },
-                        { label: 'Shaft Identifier', icon: Slash, href: '/practice/shaft-identifier' },
-                      ],
-                    },
-                    {
-                      title: 'Tempo & feel',
-                      items: [
-                        { label: 'Swing Tempo', icon: Timer, href: '/full-swing-tempo' },
-                        { label: 'Chip Tempo', icon: Flag, href: '/short-game-tempo' },
-                        { label: 'Feel Log', icon: BookHeart, href: '/feel-log' },
-                      ],
-                    },
+                    { label: 'Combine', icon: Crosshair, href: '/practice?plan=combine' },
+                    { label: 'Stats', icon: BarChart3, href: '/stats' },
+                    { label: 'Gym', icon: Dumbbell, href: '/weight-training' },
+                    { label: 'Habits', icon: ListChecks, href: '/habits' },
                   ] as const
-                ).map((group, groupIndex) => (
-                  <div
-                    key={group.title}
-                    className={groupIndex > 0 ? 'border-t border-stone-100' : undefined}
+                ).map(({ label, icon: Icon, href }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => router.push(href)}
+                    className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-white px-1 py-3 text-center shadow-sm transition-colors hover:bg-stone-50 active:bg-stone-100"
                   >
-                    <p className="bg-stone-50 px-3.5 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-stone-400">
-                      {group.title}
-                    </p>
-                    <ul>
-                      {group.items.map(({ label, icon: Icon, href }) => (
-                        <li key={label} className="border-t border-stone-100 first:border-t-0">
-                          <button
-                            type="button"
-                            onClick={() => router.push(href)}
-                            className="flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-stone-50"
-                          >
-                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#014421]/8">
-                              <Icon className="h-4 w-4 text-[#014421]" aria-hidden />
-                            </span>
-                            <span className="min-w-0 flex-1 text-sm font-semibold text-stone-800">{label}</span>
-                            <ChevronRight className="h-4 w-4 shrink-0 text-stone-300" aria-hidden />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#014421]/10">
+                      <Icon className="h-5 w-5 text-[#014421]" aria-hidden />
+                    </span>
+                    <span className="text-[11px] font-bold leading-tight text-stone-800">{label}</span>
+                  </button>
                 ))}
               </div>
-            )}
+            </div>
+
+            {(
+              [
+                {
+                  title: 'Practice tools',
+                  items: [
+                    { label: 'Drill Library', icon: BookOpen, href: '/practice?plan=library' },
+                    { label: 'Year Calendar', icon: Calendar, href: '/practice/year-calendar' },
+                    { label: 'Fuel Planner', icon: Apple, href: '/practice?plan=fuel' },
+                    { label: 'Mobility', icon: PersonStanding, href: '/practice/mobility-screen' },
+                    { label: 'Routine Builder', icon: ListChecks, href: '/practice/routine-builder' },
+                    { label: 'Swing Analyzer', icon: Camera, href: '/practice/swing-analyzer' },
+                  ],
+                },
+                {
+                  title: 'On-course & fitting',
+                  items: [
+                    { label: 'Virtual Caddie', icon: Bot, href: '/virtual-caddie' },
+                    { label: 'Putt Calc', icon: Ruler, href: '/putting-calculator' },
+                    { label: 'Approach Sim', icon: Target, href: '/practice/approach-shot-simulator' },
+                    { label: 'Ball Selector', icon: CircleDot, href: '/practice/ball-selector' },
+                    { label: 'Shaft Fit', icon: Slash, href: '/practice/shaft-identifier' },
+                    { label: 'Wedge Clock', icon: Timer, href: '/practice/wedge-clock' },
+                  ],
+                },
+                {
+                  title: 'Tempo & feel',
+                  items: [
+                    { label: 'Swing Tempo', icon: Timer, href: '/full-swing-tempo' },
+                    { label: 'Chip Tempo', icon: Flag, href: '/short-game-tempo' },
+                    { label: 'Feel Log', icon: BookHeart, href: '/feel-log' },
+                  ],
+                },
+              ] as const
+            ).map((group) => (
+              <div key={group.title}>
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-stone-400">
+                  {group.title}
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {group.items.map(({ label, icon: Icon, href }) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => router.push(href)}
+                      className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-white px-1.5 py-3 text-center shadow-sm transition-colors hover:bg-stone-50 active:bg-stone-100"
+                    >
+                      <Icon className="h-5 w-5 text-[#014421]" aria-hidden />
+                      <span className="text-[11px] font-semibold leading-tight text-stone-700">{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -1020,139 +826,6 @@ export default function HomeDashboard() {
           expanded={leaderboardExpanded}
           onExpandedChange={setLeaderboardExpanded}
         />
-
-        <HomePracticeHandicapCard />
-
-        {/* Recent activity and scores */}
-        <div className="px-4 mb-6 w-full">
-          <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-base font-bold text-gray-900">Recent</h2>
-              <Link
-                href={recentTab === 'activity' ? '/activity' : '/scores'}
-                className="text-sm font-medium hover:underline"
-                style={{ color: '#FFA500' }}
-              >
-                View All
-              </Link>
-            </div>
-            <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1">
-              {([
-                ['activity', 'Activity'],
-                ['myRounds', 'My Rounds'],
-              ] as const).map(([tab, label]) => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setRecentTab(tab)}
-                  className={`rounded-lg py-1.5 text-xs font-semibold transition-colors ${
-                    recentTab === tab ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {recentTab === 'activity' ? (
-              recentActivities.length > 0 ? (
-                <ul className="divide-y divide-gray-100">
-                  {recentActivities.slice(0, RECENT_ITEMS_SHOWN).map((activity) => {
-                    const IconComponent = getActivityIcon(activity);
-                    const iconColor = getActivityIconColor(activity);
-                    const isRound = activity.type === 'round';
-                    return (
-                      <li key={activity.id} className="flex items-center gap-3 py-2.5">
-                        <div
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
-                          style={{
-                            backgroundColor: isRound ? 'rgba(1, 68, 33, 0.1)' : 'rgba(255, 165, 0, 0.1)',
-                          }}
-                        >
-                          <IconComponent className="h-4 w-4" style={{ color: iconColor }} />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium text-gray-800">{activity.title}</p>
-                          <div className="mt-0.5 flex items-center gap-2">
-                            <span className="text-xs text-gray-400">{formatTimeAgo(activity.date)}</span>
-                            {activity.xp ? (
-                              <span className="text-xs font-medium" style={{ color: '#FFA500' }}>
-                                +{activity.xp} XP
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <div className="py-4 text-center">
-                  <Activity className="mx-auto mb-2 h-8 w-8 text-gray-300" />
-                  <p className="mb-3 text-sm text-gray-600">No activity yet. Start your journey!</p>
-                  <button
-                    type="button"
-                    onClick={() => router.push('/practice')}
-                    className="rounded-lg px-4 py-2 text-sm font-medium text-white"
-                    style={{ backgroundColor: '#FFA500' }}
-                  >
-                    Start Practicing
-                  </button>
-                </div>
-              )
-            ) : (
-              allRounds.length > 0 ? (
-                <ul className="divide-y divide-gray-100">
-                  {[...allRounds]
-                    .sort((a, b) => new Date(b.date || b.created_at || 0).getTime() - new Date(a.date || a.created_at || 0).getTime())
-                    .slice(0, RECENT_ITEMS_SHOWN)
-                    .map((round, index) => {
-                      const isPB = isPersonalBest(round);
-                      return (
-                        <li key={round?.id || `my-round-${round?.date}-${index}`} className="flex items-center gap-3 py-2.5">
-                          {isPB ? (
-                            <Trophy className="h-5 w-5 shrink-0" style={{ color: '#FFA500' }} />
-                          ) : (
-                            <Star className="h-5 w-5 shrink-0" style={{ color: '#014421' }} />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium text-gray-800">{round.course || 'Unknown Course'}</p>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                              {isPB && (
-                                <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ backgroundColor: '#FFA500' }}>
-                                  Personal Best
-                                </span>
-                              )}
-                              <span className="text-xs text-gray-400">{formatTimeAgo(round.date)}</span>
-                            </div>
-                          </div>
-                          <p className="shrink-0 text-xl font-bold" style={{ color: '#FFA500' }}>
-                            {round.score || round.nett?.toFixed(0) || 'N/A'}
-                          </p>
-                        </li>
-                      );
-                    })}
-                </ul>
-              ) : (
-                <div className="py-4 text-center">
-                  <Trophy className="mx-auto mb-2 h-8 w-8 text-gray-300" />
-                  <p className="mb-1 text-sm text-gray-600">
-                    {userRoundsCount === 0 ? 'No rounds recorded' : `${userRoundsCount} Round${userRoundsCount !== 1 ? 's' : ''} recorded`}
-                  </p>
-                  <p className="mb-3 text-xs text-gray-400">Log your first round to see your stats</p>
-                  <button
-                    type="button"
-                    onClick={() => router.push('/log-round')}
-                    className="rounded-lg px-4 py-2 text-sm font-medium text-white"
-                    style={{ backgroundColor: '#FFA500' }}
-                  >
-                    Log Round
-                  </button>
-                </div>
-              )
-            )}
-          </div>
-        </div>
 
         <HomeCommunityCard />
         <HomeGoldenFeelsCard />
