@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import ShaftIdentifier from "@/components/practice/ShaftIdentifier";
+import ShaftTools from "@/components/practice/ShaftTools";
 import { trackScreen } from "@/lib/appUsage";
 
 export default function ShaftIdentifierPage() {
@@ -27,10 +27,10 @@ export default function ShaftIdentifierPage() {
         </span>
       </h1>
       <p className="mt-1 text-sm text-stone-500">
-        Look up what&apos;s in the client&apos;s bag — bend profile, launch, spin, stiffness and flex.
+        Look up what&apos;s in the bag, or recommend shafts from head design, lie, length and flight goals.
       </p>
       <div className="mt-4">
-        <ShaftIdentifier />
+        <ShaftTools />
       </div>
     </div>
   );
