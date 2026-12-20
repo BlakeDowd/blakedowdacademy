@@ -40,11 +40,13 @@ import {
   loadWorkouts,
   newEmptySet,
   pauseWorkoutTimer,
-  nextExerciseAfterRest,
+  consumeFocusExerciseId,
+  nextExerciseTargetAfterRest,
   previousSetForIndex,
   replaceWorkoutExercise,
   saveActiveWorkout,
   saveBodyWeightKg,
+  saveFocusExerciseId,
   sessionHasBodyweightExercise,
   sessionTotalReps,
   sessionVolumeKg,
@@ -159,8 +161,72 @@ function useNow(active: boolean, everyMs = 1000): number {
   return now;
 }
 
+/**
+ * Ticks on its own so the per-second update re-renders only this text, not every
+ * set row (that full-screen re-render made scrolling and typing jumpy on phones).
+ */
+function ElapsedClock({ session, running }: { session: WorkoutSession; running: boolean }) {
+  const now = useNow(running);
+  return <>{formatElapsedClock(workoutElapsedMs(session, now))}</>;
+}
+
+/**
+ * Rest countdown pinned above the bottom nav. It used to sit in the page flow, so it
+ * pushed every exercise down when a set was completed and pulled them back up after.
+ */
+function RestBanner({
+  endsAt,
+  nextLabel,
+  onAdjust,
+  onSkip,
+}: {
+  endsAt: number;
+  nextLabel: string;
+  onAdjust: (deltaSec: number) => void;
+  onSkip: () => void;
+}) {
+  const now = useNow(true);
+  const sec = Math.max(0, Math.ceil((endsAt - now) / 1000));
+  if (sec <= 0) return null;
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] z-40 flex justify-center px-3">
+      <div className="pointer-events-auto flex w-full max-w-md items-center gap-3 border border-[#014421] bg-[#014421] px-3 py-2.5 text-white shadow-lg">
+        <Timer className="h-5 w-5 shrink-0 text-[#FFC966]" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#FFC966]">Rest</p>
+          <p className="strength-display text-3xl font-bold tabular-nums leading-none">
+            {formatElapsedClock(sec * 1000)}
+          </p>
+          {nextLabel ? (
+            <p className="mt-1 truncate text-[11px] font-medium text-white/80">Next: {nextLabel}</p>
+          ) : null}
+        </div>
+        <div className="flex gap-1">
+          <button
+            type="button"
+            onClick={() => onAdjust(-15)}
+            className="border border-white/25 bg-white/10 px-2 py-1.5 text-xs font-bold"
+          >
+            −15
+          </button>
+          <button
+            type="button"
+            onClick={() => onAdjust(15)}
+            className="border border-white/25 bg-white/10 px-2 py-1.5 text-xs font-bold"
+          >
+            +15
+          </button>
+          <button type="button" onClick={onSkip} className="bg-[#FFA500] px-2.5 py-1.5 text-xs font-bold text-white">
+            Skip
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const SET_GRID =
-  "grid-cols-[1.35rem_minmax(2.6rem,0.85fr)_minmax(0,1fr)_minmax(0,1fr)_1.65rem_1.35rem]";
+  "grid-cols-[1.25rem_minmax(2.4rem,0.8fr)_minmax(3.25rem,1fr)_minmax(3.25rem,1fr)_1.65rem_1.35rem]";
 
 function SetRow({
   set,
@@ -179,10 +245,21 @@ function SetRow({
   usesBodyweight?: boolean;
   onChange: (next: WorkoutSet) => void;
   onRemove: () => void;
-  onCompleted?: () => void;
+  /** Called after a set is marked complete (receives that set's id). */
+  onCompleted?: (setId: string) => void;
 }) {
   const done = set.completed;
-  const fieldClass = `h-8 w-full min-w-0 border px-1 text-center text-xs tabular-nums focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+  const [weightText, setWeightText] = useState(set.weight == null ? "" : String(set.weight));
+  const [repsText, setRepsText] = useState(set.reps == null ? "" : String(set.reps));
+  useEffect(() => {
+    setWeightText(set.weight == null ? "" : String(set.weight));
+  }, [set.weight, set.id]);
+  useEffect(() => {
+    setRepsText(set.reps == null ? "" : String(set.reps));
+  }, [set.reps, set.id]);
+
+  // text-base (16px) prevents iOS zoom-on-focus which makes the page scrollbar jump.
+  const fieldClass = `h-9 w-full min-w-0 max-w-full border px-1 text-center text-base tabular-nums focus:outline-none ${
     done
       ? "border-[#014421]/35 bg-[#014421]/6 font-semibold text-[#014421] focus:border-[#014421]"
       : "border-[#014421]/15 bg-white text-stone-900 focus:border-[#014421]"
@@ -207,24 +284,41 @@ function SetRow({
         {previousLabel || "—"}
       </span>
       <input
-        type="number"
+        type="text"
         inputMode="decimal"
+        enterKeyHint="next"
+        autoComplete="off"
         placeholder={usesBodyweight ? "+kg" : "kg"}
-        value={set.weight ?? ""}
+        value={weightText}
         onChange={(e) => {
-          const t = e.target.value.trim();
-          onChange({ ...set, weight: t === "" ? null : Number(t) });
+          const t = e.target.value.replace(",", ".");
+          if (t !== "" && !/^\d*\.?\d*$/.test(t)) return;
+          setWeightText(t);
+          if (t === "" || t === ".") {
+            onChange({ ...set, weight: null });
+            return;
+          }
+          const n = Number(t);
+          if (Number.isFinite(n)) onChange({ ...set, weight: n });
         }}
         className={fieldClass}
       />
       <input
-        type="number"
+        type="text"
         inputMode="numeric"
+        enterKeyHint="done"
+        autoComplete="off"
         placeholder="reps"
-        value={set.reps ?? ""}
+        value={repsText}
         onChange={(e) => {
-          const t = e.target.value.trim();
-          onChange({ ...set, reps: t === "" ? null : Math.round(Number(t)) });
+          const t = e.target.value;
+          if (t !== "" && !/^\d*$/.test(t)) return;
+          setRepsText(t);
+          if (t === "") {
+            onChange({ ...set, reps: null });
+            return;
+          }
+          onChange({ ...set, reps: Math.round(Number(t)) });
         }}
         className={fieldClass}
       />
@@ -233,10 +327,10 @@ function SetRow({
         onClick={() => {
           const next = !set.completed;
           onChange({ ...set, completed: next });
-          if (next) onCompleted?.();
+          if (next) onCompleted?.(set.id);
         }}
         aria-label={set.completed ? "Mark set incomplete" : "Complete set"}
-        className={`mx-auto flex h-7 w-7 items-center justify-center border ${
+        className={`mx-auto flex h-8 w-8 items-center justify-center border ${
           isPb
             ? "border-[#FFA500] bg-[#FFA500] text-white"
             : done
@@ -250,7 +344,7 @@ function SetRow({
         type="button"
         onClick={onRemove}
         aria-label="Remove set"
-        className="mx-auto flex h-7 w-7 items-center justify-center text-stone-300 hover:bg-stone-100 hover:text-stone-600"
+        className="mx-auto flex h-8 w-8 items-center justify-center text-stone-300 hover:bg-stone-100 hover:text-stone-600"
       >
         <X className="h-3.5 w-3.5" aria-hidden />
       </button>
@@ -472,9 +566,16 @@ async function postWorkoutRestMessage(message: Record<string, unknown>) {
   }
 }
 
-async function showWorkoutRestNotification(title: string, body: string, tag = REST_NOTIFY_TAG) {
+async function showWorkoutRestNotification(
+  title: string,
+  body: string,
+  opts?: { tag?: string; href?: string; exerciseId?: string | null },
+) {
   const allowed = await ensureWorkoutNotifyPermission();
   if (!allowed) return;
+  const tag = opts?.tag ?? REST_NOTIFY_TAG;
+  const href = opts?.href ?? "/weight-training";
+  const data = { href, exerciseId: opts?.exerciseId ?? null, action: "focus-exercise" };
   try {
     if ("serviceWorker" in navigator) {
       const reg = await navigator.serviceWorker.ready;
@@ -483,7 +584,7 @@ async function showWorkoutRestNotification(title: string, body: string, tag = RE
         icon: "/icons/icon-192.png",
         badge: "/icons/icon-192.png",
         tag,
-        data: { href: "/weight-training" },
+        data,
       });
       return;
     }
@@ -491,10 +592,20 @@ async function showWorkoutRestNotification(title: string, body: string, tag = RE
     /* fall through */
   }
   try {
-    new Notification(title, { body, tag });
+    new Notification(title, { body, tag, data });
   } catch {
     /* ignore */
   }
+}
+
+function scrollToWorkoutExercise(exerciseId: string) {
+  const el = document.getElementById(`workout-ex-${exerciseId}`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "start" });
+  el.classList.add("ring-2", "ring-[#FFA500]", "ring-offset-2");
+  window.setTimeout(() => {
+    el.classList.remove("ring-2", "ring-[#FFA500]", "ring-offset-2");
+  }, 2200);
 }
 
 function ExercisePicker({
@@ -640,13 +751,11 @@ function ActiveWorkout({
   const [replacingId, setReplacingId] = useState<string | null>(null);
   const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
   const [restNextLabel, setRestNextLabel] = useState("");
+  const [restNextId, setRestNextId] = useState<string | null>(null);
   const [restTarget, setRestTarget] = useState(DEFAULT_REST_SEC);
+  const [focusExerciseId, setFocusExerciseId] = useState<string | null>(null);
   const restDoneRef = useRef(false);
   const timerRunning = Boolean(session.timerStartedAt);
-  const resting = restEndsAt != null;
-  const now = useNow(timerRunning || resting);
-  const restSec = restEndsAt == null ? null : Math.max(0, Math.ceil((restEndsAt - now) / 1000));
-  const elapsed = formatElapsedClock(workoutElapsedMs(session, now));
   const volume = Math.round(sessionVolumeKg(session));
   const setsDone = completedSetCount(session);
   const needsBw = sessionHasBodyweightExercise(session);
@@ -655,22 +764,46 @@ function ActiveWorkout({
   const clearRest = () => {
     setRestEndsAt(null);
     setRestNextLabel("");
+    setRestNextId(null);
     restDoneRef.current = false;
     void postWorkoutRestMessage({ type: "cancel-workout-rest", tag: REST_NOTIFY_TAG });
   };
 
+  const goToNextExercise = (exerciseId: string | null, name: string) => {
+    if (!exerciseId) return;
+    saveFocusExerciseId(exerciseId);
+    setFocusExerciseId(exerciseId);
+    void showWorkoutRestNotification("Rest done", `Up next: ${name}`, {
+      exerciseId,
+      href: `/weight-training?focus=${encodeURIComponent(exerciseId)}`,
+    });
+    requestAnimationFrame(() => scrollToWorkoutExercise(exerciseId));
+  };
+
   useEffect(() => {
     if (restEndsAt == null) return;
-    if (now < restEndsAt) {
-      restDoneRef.current = false;
-      return;
-    }
-    if (restDoneRef.current) return;
-    restDoneRef.current = true;
-    const next = restNextLabel || "Next exercise";
-    void showWorkoutRestNotification("Rest done", `Up next: ${next}`);
-    setRestEndsAt(null);
-  }, [now, restEndsAt, restNextLabel]);
+    restDoneRef.current = false;
+    const finish = () => {
+      if (restDoneRef.current || Date.now() < restEndsAt) return;
+      restDoneRef.current = true;
+      const nextId = restNextId;
+      const next = restNextLabel || "Next exercise";
+      setRestEndsAt(null);
+      // Cancel the SW timer so we don't double-notify; then show one that deep-links to the exercise.
+      void postWorkoutRestMessage({ type: "cancel-workout-rest", tag: REST_NOTIFY_TAG });
+      goToNextExercise(nextId, next);
+    };
+    const timeout = window.setTimeout(finish, Math.max(0, restEndsAt - Date.now()));
+    // Timers pause while the phone is locked; catch up as soon as the app is visible again.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") finish();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [restEndsAt, restNextLabel, restNextId]);
 
   useEffect(() => {
     return () => {
@@ -678,25 +811,74 @@ function ActiveWorkout({
     };
   }, []);
 
-  const startRest = (workoutExerciseId: string) => {
-    const nextLabel = nextExerciseAfterRest(session, workoutExerciseId);
+  // Open from rest notification / deep link → scroll to that exercise.
+  useEffect(() => {
+    const fromQuery =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("focus")
+        : null;
+    const id = fromQuery || consumeFocusExerciseId();
+    if (!id) return;
+    setFocusExerciseId(id);
+    const t = window.setTimeout(() => scrollToWorkoutExercise(id), 120);
+    if (fromQuery) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("focus");
+      window.history.replaceState({}, "", url.pathname + url.search);
+    }
+    return () => window.clearTimeout(t);
+  }, [session.id]);
+
+  useEffect(() => {
+    if (!focusExerciseId) return;
+    const t = window.setTimeout(() => scrollToWorkoutExercise(focusExerciseId), 80);
+    return () => window.clearTimeout(t);
+  }, [focusExerciseId, session.exercises.length]);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data || {};
+      if (data.type !== "notification-click") return;
+      const exerciseId =
+        data.exerciseId ||
+        (typeof data.href === "string"
+          ? new URL(data.href, window.location.origin).searchParams.get("focus")
+          : null);
+      if (!exerciseId) return;
+      saveFocusExerciseId(exerciseId);
+      setFocusExerciseId(exerciseId);
+      scrollToWorkoutExercise(exerciseId);
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, []);
+
+  const startRest = (workoutExerciseId: string, justCompletedSetId?: string) => {
+    const target = nextExerciseTargetAfterRest(session, workoutExerciseId, justCompletedSetId);
     const endsAt = Date.now() + restTarget * 1000;
-    setRestNextLabel(nextLabel);
+    setRestNextLabel(target.name);
+    setRestNextId(target.id);
     setRestEndsAt(endsAt);
     restDoneRef.current = false;
+    if (target.id) saveFocusExerciseId(target.id);
+    const href = target.id
+      ? `/weight-training?focus=${encodeURIComponent(target.id)}`
+      : "/weight-training";
     void (async () => {
-      await showWorkoutRestNotification(
-        `Rest ${restTarget}s`,
-        `Next up: ${nextLabel}`,
-        `${REST_NOTIFY_TAG}-active`,
-      );
+      await showWorkoutRestNotification(`Rest ${restTarget}s`, `Next up: ${target.name}`, {
+        tag: `${REST_NOTIFY_TAG}-active`,
+        exerciseId: target.id,
+        href,
+      });
       await postWorkoutRestMessage({
         type: "schedule-workout-rest",
         tag: REST_NOTIFY_TAG,
         delayMs: Math.max(0, endsAt - Date.now()),
         title: "Rest done",
-        body: `Up next: ${nextLabel}`,
-        href: "/weight-training",
+        body: `Up next: ${target.name}`,
+        href,
+        exerciseId: target.id,
       });
     })();
   };
@@ -705,13 +887,17 @@ function ActiveWorkout({
     setRestEndsAt((current) => {
       if (current == null) return current;
       const next = Math.max(Date.now(), current + deltaSec * 1000);
+      const href = restNextId
+        ? `/weight-training?focus=${encodeURIComponent(restNextId)}`
+        : "/weight-training";
       void postWorkoutRestMessage({
         type: "schedule-workout-rest",
         tag: REST_NOTIFY_TAG,
         delayMs: Math.max(0, next - Date.now()),
         title: "Rest done",
         body: `Up next: ${restNextLabel || "Next exercise"}`,
-        href: "/weight-training",
+        href,
+        exerciseId: restNextId,
       });
       return next;
     });
@@ -796,7 +982,7 @@ function ActiveWorkout({
                 timerRunning ? "text-white" : "text-[#014421]"
               }`}
             >
-              {elapsed}
+              <ElapsedClock key={String(timerRunning)} session={session} running={timerRunning} />
             </p>
           </div>
           {timerRunning ? (
@@ -847,49 +1033,21 @@ function ActiveWorkout({
         <BodyWeightField value={bodyKg} onChange={setBodyWeight} emphasize={needsBw && !(bodyKg != null && bodyKg > 0)} />
       )}
 
-      {restSec != null && restSec > 0 && (
-        <div className="flex items-center gap-3 border border-[#014421] bg-[#014421] px-3 py-3 text-white">
-          <Timer className="h-5 w-5 shrink-0 text-[#FFC966]" aria-hidden />
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#FFC966]">Rest</p>
-            <p className="strength-display text-3xl font-bold tabular-nums leading-none">
-              {formatElapsedClock(restSec * 1000)}
-            </p>
-            {restNextLabel ? (
-              <p className="mt-1 truncate text-[11px] font-medium text-white/80">Next: {restNextLabel}</p>
-            ) : null}
-          </div>
-          <div className="flex gap-1">
-            <button
-              type="button"
-              onClick={() => adjustRest(-15)}
-              className="border border-white/25 bg-white/10 px-2 py-1.5 text-xs font-bold"
-            >
-              −15
-            </button>
-            <button
-              type="button"
-              onClick={() => adjustRest(15)}
-              className="border border-white/25 bg-white/10 px-2 py-1.5 text-xs font-bold"
-            >
-              +15
-            </button>
-            <button
-              type="button"
-              onClick={clearRest}
-              className="bg-[#FFA500] px-2.5 py-1.5 text-xs font-bold text-white"
-            >
-              Skip
-            </button>
-          </div>
-        </div>
+      {restEndsAt != null && (
+        <RestBanner endsAt={restEndsAt} nextLabel={restNextLabel} onAdjust={adjustRest} onSkip={clearRest} />
       )}
 
       {session.exercises.map((ex) => {
         const last = formatLastPerformance(lastPerformanceForExercise(ex.exerciseId));
         const usesBw = exerciseUsesBodyweight(ex);
         return (
-        <section key={ex.id} className="strength-panel border-l-4 border-l-[#014421] p-3">
+        <section
+          key={ex.id}
+          id={`workout-ex-${ex.id}`}
+          className={`strength-panel scroll-mt-24 border-l-4 border-l-[#014421] p-3 transition-shadow ${
+            focusExerciseId === ex.id ? "ring-2 ring-[#FFA500] ring-offset-2" : ""
+          }`}
+        >
           <div className="mb-2 flex items-start justify-between gap-2">
             <div className="min-w-0">
               <h3 className="strength-display text-lg font-bold uppercase tracking-wide text-[#014421]">
@@ -934,6 +1092,7 @@ function ActiveWorkout({
               </button>
             </div>
           </div>
+          <div className="overflow-x-clip">
           <div className={`mb-1 grid ${SET_GRID} gap-1 border-b border-[#014421]/15 pb-1 text-[10px] font-bold uppercase tracking-wide text-stone-600`}>
             <span className="text-center">#</span>
             <span className="text-center text-[#014421]">Prev</span>
@@ -958,7 +1117,7 @@ function ActiveWorkout({
                 onChange={(next) =>
                   updateExercise(ex.id, { sets: ex.sets.map((s) => (s.id === set.id ? next : s)) })
                 }
-                onCompleted={() => startRest(ex.id)}
+                onCompleted={(setId) => startRest(ex.id, setId)}
                 onRemove={() =>
                   updateExercise(ex.id, {
                     sets: ex.sets.length > 1 ? ex.sets.filter((s) => s.id !== set.id) : ex.sets,
@@ -967,6 +1126,7 @@ function ActiveWorkout({
               />
               );
             })}
+          </div>
           </div>
           <button
             type="button"
@@ -1021,6 +1181,130 @@ function ActiveWorkout({
   );
 }
 
+/** Build or edit a routine without starting a workout: name it, pick lifts, reorder, save. */
+function RoutineEditor({
+  initial,
+  onSave,
+  onCancel,
+}: {
+  initial: WorkoutRoutine | null;
+  onSave: (routine: WorkoutRoutine) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(initial?.name ?? "");
+  const [ids, setIds] = useState<string[]>(initial?.exerciseIds ?? []);
+  const [picking, setPicking] = useState(false);
+
+  if (picking) {
+    return (
+      <ExercisePicker
+        title="Add to routine"
+        onPick={(ex) => {
+          setIds((prev) => (prev.includes(ex.id) ? prev : [...prev, ex.id]));
+          setPicking(false);
+        }}
+        onClose={() => setPicking(false)}
+      />
+    );
+  }
+
+  const move = (index: number, delta: number) => {
+    setIds((prev) => {
+      const to = index + delta;
+      if (to < 0 || to >= prev.length) return prev;
+      const next = [...prev];
+      [next[index], next[to]] = [next[to], next[index]];
+      return next;
+    });
+  };
+
+  const canSave = name.trim().length > 0 && ids.length > 0;
+  const btn = "flex h-9 w-9 items-center justify-center border border-[#014421]/20 text-[#014421] disabled:opacity-30";
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="strength-display text-2xl font-bold uppercase tracking-wide text-[#014421]">
+          {initial ? "Edit routine" : "New routine"}
+        </h2>
+        <button type="button" onClick={onCancel} className="text-xs font-bold uppercase tracking-wide text-stone-500">
+          Cancel
+        </button>
+      </div>
+
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Routine name (e.g. Push day)"
+        className="w-full border border-[#014421]/25 bg-white px-3 py-2.5 text-base focus:border-[#014421] focus:outline-none"
+      />
+
+      <ul className="divide-y divide-[#014421]/10 border border-[#014421]/15 bg-[#fffef9]">
+        {ids.map((id, i) => {
+          const ex = allExercises().find((e) => e.id === id);
+          return (
+            <li key={id} className="flex items-center gap-2 px-3 py-2">
+              <span className="w-5 shrink-0 font-mono text-xs text-stone-400">{i + 1}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-stone-900">{ex?.name ?? id}</span>
+                {ex ? <span className="text-[11px] text-stone-500">{ex.muscle}</span> : null}
+              </span>
+              <button type="button" onClick={() => move(i, -1)} disabled={i === 0} className={btn} aria-label="Move up">
+                <ChevronLeft className="h-4 w-4 rotate-90" aria-hidden />
+              </button>
+              <button
+                type="button"
+                onClick={() => move(i, 1)}
+                disabled={i === ids.length - 1}
+                className={btn}
+                aria-label="Move down"
+              >
+                <ChevronRight className="h-4 w-4 rotate-90" aria-hidden />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIds((prev) => prev.filter((x) => x !== id))}
+                className="flex h-9 w-9 items-center justify-center text-stone-400 hover:text-red-500"
+                aria-label="Remove"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+            </li>
+          );
+        })}
+        {ids.length === 0 && (
+          <li className="px-3 py-6 text-center text-sm text-stone-500">No exercises yet — add your first lift.</li>
+        )}
+      </ul>
+
+      <button
+        type="button"
+        onClick={() => setPicking(true)}
+        className="flex w-full items-center justify-center gap-1.5 border border-dashed border-[#014421] py-3 text-sm font-bold uppercase tracking-wide text-[#014421]"
+      >
+        <Plus className="h-4 w-4" aria-hidden />
+        Add exercise
+      </button>
+
+      <button
+        type="button"
+        disabled={!canSave}
+        onClick={() =>
+          onSave({
+            id: initial?.id ?? `routine-${Date.now()}`,
+            name: name.trim(),
+            exerciseIds: ids,
+            updatedAt: new Date().toISOString(),
+          })
+        }
+        className="w-full bg-[#014421] py-3 text-sm font-bold uppercase tracking-wide text-white disabled:opacity-40"
+      >
+        Save routine
+      </button>
+    </div>
+  );
+}
+
 /** Blake Dowd strength log: live workout, routines, history, exercise library. */
 export function WeightTrainingApp() {
   const { user } = useAuth();
@@ -1034,6 +1318,7 @@ export function WeightTrainingApp() {
   const [creatingEx, setCreatingEx] = useState(false);
   const [catalog, setCatalog] = useState(() => allExercises());
   const [pbCelebration, setPbCelebration] = useState<PersonalBestHit[] | null>(null);
+  const [editingRoutine, setEditingRoutine] = useState<WorkoutRoutine | "new" | null>(null);
 
   const refresh = () => {
     setActive(loadActiveWorkout());
@@ -1077,10 +1362,7 @@ export function WeightTrainingApp() {
   };
 
   const startRoutine = (routine: WorkoutRoutine) => {
-    const name = window.prompt("Name this workout", routine.name);
-    if (name == null) return;
-    const session = startWorkoutFromRoutine(routine);
-    persistActive({ ...session, title: name.trim() || routine.name });
+    persistActive(startWorkoutFromRoutine(routine));
     setTab("workout");
   };
 
@@ -1183,6 +1465,21 @@ export function WeightTrainingApp() {
 
   if (!ready) {
     return <div className="h-40 animate-pulse border border-[#014421]/10 bg-[#014421]/5" aria-hidden />;
+  }
+
+  if (editingRoutine) {
+    return (
+      <RoutineEditor
+        initial={editingRoutine === "new" ? null : editingRoutine}
+        onCancel={() => setEditingRoutine(null)}
+        onSave={(routine) => {
+          upsertRoutine(routine);
+          refresh();
+          setEditingRoutine(null);
+          setTab("routines");
+        }}
+      />
+    );
   }
 
   const tabs: { id: Tab; label: string }[] = [
@@ -1288,9 +1585,18 @@ export function WeightTrainingApp() {
 
       {tab === "routines" && (
         <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => setEditingRoutine("new")}
+            className="flex w-full items-center justify-center gap-1.5 bg-[#FFA500] py-3 text-sm font-bold uppercase tracking-wide text-white"
+          >
+            <Plus className="h-4 w-4" aria-hidden />
+            New routine
+          </button>
           {routines.length === 0 ? (
             <p className="strength-panel px-4 py-8 text-center text-sm text-stone-500">
-              No routines yet. Start a workout, add your lifts, then tap Save as routine.
+              No routines yet. Tap New routine, name it and add your lifts. You can also tap Save as routine
+              during a workout.
             </p>
           ) : (
             <ul className="divide-y divide-[#014421]/10 border border-[#014421]/15 bg-[#fffef9]">
@@ -1303,6 +1609,13 @@ export function WeightTrainingApp() {
                       </p>
                       <p className="text-xs text-stone-500">{r.exerciseIds.length} exercises</p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setEditingRoutine(r)}
+                      className="ml-auto px-2 py-1.5 text-[11px] font-bold uppercase tracking-wide text-[#014421] hover:bg-[#014421]/8"
+                    >
+                      Edit
+                    </button>
                     <button
                       type="button"
                       onClick={() => {

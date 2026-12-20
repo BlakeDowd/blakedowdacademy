@@ -13,7 +13,7 @@ const strengthDisplay = Barlow_Condensed({
 
 export default function WeightTrainingPage() {
   return (
-    <div className={`${strengthDisplay.variable} strength-log min-h-screen bg-[#f3f1ea]`}>
+    <div className={`${strengthDisplay.variable} strength-log min-h-screen overflow-x-clip bg-[#f3f1ea]`}>
       <header className="strength-fairway relative overflow-hidden px-4 pb-5 pt-[max(0.75rem,env(safe-area-inset-top))] text-white">
         <div className="strength-fairway-noise pointer-events-none absolute inset-0" aria-hidden />
         <div className="relative">
@@ -33,8 +33,8 @@ export default function WeightTrainingPage() {
           </p>
         </div>
       </header>
-      <main className="px-4 py-5 pb-28">
-        <div className="mx-auto max-w-md">
+      <main className="overflow-x-clip px-4 py-5 pb-44">
+        <div className="mx-auto max-w-md overflow-x-clip">
           <WeightTrainingApp />
         </div>
       </main>

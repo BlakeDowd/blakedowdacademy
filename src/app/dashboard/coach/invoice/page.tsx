@@ -244,6 +244,19 @@ function mergeNames(...lists: Array<string[] | undefined>): string[] {
   return names.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 }
 
+const PREFIX_CLEANUP_KEY = "invoice_prefix_cleanup_v1";
+
+/** Remove names that are just the start of another saved name, unless they were really invoiced. */
+function dropTypingPrefixes(names: string[], protectedNames: string[]): string[] {
+  const keep = new Set(protectedNames.map((n) => normalizeJuniorName(n).toLowerCase()));
+  const lower = names.map((n) => n.toLowerCase());
+  return names.filter((name, i) => {
+    const key = lower[i];
+    if (keep.has(key)) return true;
+    return !lower.some((other, j) => j !== i && other.length > key.length && other.startsWith(key));
+  });
+}
+
 function readAdults(): string[] {
   if (typeof window === "undefined") return [];
   try {
@@ -417,17 +430,31 @@ export default function CoachInvoicePage() {
         .map((line) => ({ description: line.description, unitPrice: line.unitPrice })),
     );
     const stored = readJuniors();
-    const juniors = mergeNames(
+    // One-time cleanup of partial names ("S", "Se", "Sea"…) saved by an earlier per-keystroke bug.
+    const cleanup = window.localStorage.getItem(PREFIX_CLEANUP_KEY) !== "1";
+    let juniors = mergeNames(
       stored.names,
       historyJuniors,
       stored.existed ? [] : [...INVOICE_DEFAULT_JUNIORS],
     );
+    let adults = mergeNames(readAdults(), historyAdults);
+    let customs = mergeCustoms(readCustoms(), historyCustoms);
+    if (cleanup) {
+      juniors = dropTypingPrefixes(juniors, [...historyJuniors, ...INVOICE_DEFAULT_JUNIORS]);
+      adults = dropTypingPrefixes(adults, historyAdults);
+      const keptCustoms = new Set(
+        dropTypingPrefixes(
+          customs.map((item) => item.description),
+          historyCustoms.map((item) => item.description),
+        ).map((name) => name.toLowerCase()),
+      );
+      customs = customs.filter((item) => keptCustoms.has(item.description.toLowerCase()));
+      window.localStorage.setItem(PREFIX_CLEANUP_KEY, "1");
+    }
     writeJuniors(juniors);
     setSavedJuniors(juniors);
-    const adults = mergeNames(readAdults(), historyAdults);
     writeAdults(adults);
     setSavedAdults(adults);
-    const customs = mergeCustoms(readCustoms(), historyCustoms);
     writeCustoms(customs);
     setSavedCustoms(customs);
     const saved = readDraft();
@@ -480,19 +507,18 @@ export default function CoachInvoicePage() {
         if (!prev) return prev;
         return {
           ...prev,
-          lines: prev.lines.map((line) => {
-            if (line.id !== id) return line;
-            const next = { ...line, ...patch };
-            if (typeof patch.description === "string" || typeof patch.unitPrice === "number") {
-              rememberLine(next);
-            }
-            return next;
-          }),
+          lines: prev.lines.map((line) => (line.id === id ? { ...line, ...patch } : line)),
         };
       });
     },
-    [rememberLine],
+    [],
   );
+
+  /** Save a line's name only once it is finished (blur / collapse / date picked / send), never per keystroke. */
+  const rememberLineById = (id: string) => {
+    const line = draft?.lines.find((item) => item.id === id);
+    if (line) rememberLine(line);
+  };
 
   const addLine = (partial?: Partial<InvoiceLineItem>) => {
     const line = emptyLine(partial);
@@ -554,6 +580,8 @@ export default function CoachInvoicePage() {
   };
 
   const toggleDateOnLine = (lineId: string, ymd: string) => {
+    // Picking a date means the name is finished (iOS doesn't always blur the input first).
+    rememberLineById(lineId);
     setDraft((prev) => {
       if (!prev) return prev;
       return {
@@ -989,7 +1017,10 @@ export default function CoachInvoicePage() {
                   >
                     <button
                       type="button"
-                      onClick={() => setEditingId(open ? null : line.id)}
+                      onClick={() => {
+                        if (editingId) rememberLineById(editingId);
+                        setEditingId(open ? null : line.id);
+                      }}
                       className="flex w-full items-start gap-3 px-4 py-3 text-left"
                     >
                       <span className="min-w-0 flex-1">
@@ -1026,6 +1057,7 @@ export default function CoachInvoicePage() {
                             type="text"
                             value={line.description}
                             onChange={(e) => updateLine(line.id, { description: e.target.value })}
+                            onBlur={() => rememberLineById(line.id)}
                             placeholder={
                               kind === "junior"
                                 ? "e.g. Sean Sammons"
@@ -1065,6 +1097,7 @@ export default function CoachInvoicePage() {
                               step="1"
                               min={0}
                               value={line.unitPrice}
+                              onBlur={() => rememberLineById(line.id)}
                               onChange={(e) =>
                                 updateLine(line.id, {
                                   unitPrice: Math.max(0, Number(e.target.value) || 0),

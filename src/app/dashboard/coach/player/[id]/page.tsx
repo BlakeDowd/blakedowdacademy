@@ -25,6 +25,7 @@ import type { PracticeLogAccountabilityRow } from "@/types/playerGoals";
 import {
   averageWeeklyPracticeHours,
   computeGoalAccountabilityState,
+  hoursByFocusForWeek,
   minutesFromPracticeRows,
   startOfPreviousWeekMondayLocal,
   endOfWeekSundayLocal,
@@ -550,6 +551,16 @@ export default function PlayerDeepDivePage() {
     );
   }, [playerId, playerPracticeLogs, playerPracticeAll]);
 
+  const coachFocusSlices = useMemo(() => {
+    if (!playerId) return [];
+    return hoursByFocusForWeek(
+      (playerPracticeLogs || []) as PracticeLogAccountabilityRow[],
+      playerPracticeAll || [],
+      playerId,
+      startOfPreviousWeekMondayLocal(),
+    );
+  }, [playerId, playerPracticeLogs, playerPracticeAll]);
+
   const coachCombineSnapshot = useMemo(
     () =>
       buildCoachPlayerCombineSnapshot(
@@ -615,8 +626,8 @@ export default function PlayerDeepDivePage() {
 
   if (!user || !playerName || isLoading || !playerId || playerId === "undefined") {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center gap-2 text-sm text-stone-500">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+      <div className="flex min-h-[60vh] items-center justify-center gap-2 bg-[#f7faf7] text-sm font-medium text-stone-700">
+        <Loader2 className="h-4 w-4 animate-spin text-[#014421]" aria-hidden />
         Loading player report…
       </div>
     );
@@ -633,12 +644,12 @@ export default function PlayerDeepDivePage() {
 
   return (
     <CoachDeepDiveErrorBoundary>
-    <div className="coach-deepdive-root mx-auto flex w-full min-w-0 max-w-3xl flex-col overflow-x-hidden bg-stone-50">
-      <header className="coach-deepdive-no-print shrink-0 px-4 pt-4">
+    <div className="coach-deepdive-root coach-report-page mx-auto flex w-full min-w-0 max-w-3xl flex-col overflow-x-hidden">
+      <header className="coach-deepdive-no-print shrink-0 border-b border-[#014421]/10 bg-[#014421] px-4 pb-4 pt-4">
         <div className="flex items-center justify-between gap-2">
           <Link
             href="/dashboard/coach"
-            className="inline-flex items-center gap-1.5 py-1.5 pr-2 text-sm font-semibold text-stone-600 hover:text-stone-900"
+            className="inline-flex items-center gap-1.5 py-1.5 pr-2 text-sm font-semibold text-white hover:text-white"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden />
             Players
@@ -646,7 +657,7 @@ export default function PlayerDeepDivePage() {
           <button
             type="button"
             onClick={downloadPlayerReport}
-            className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 shadow-sm hover:bg-stone-50"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white px-3 py-1.5 text-xs font-semibold text-[#014421] hover:bg-[#fffef9]"
           >
             <Download className="h-3.5 w-3.5" aria-hidden />
             Save PDF
@@ -655,79 +666,86 @@ export default function PlayerDeepDivePage() {
 
         <div className="mt-3 flex items-start gap-3">
           <span
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#014421] text-base font-bold text-white"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-base font-bold text-[#014421]"
             aria-hidden
           >
             {initials(name)}
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-2xl font-bold tracking-tight text-stone-900">{name}</h1>
-            <PlayerEmail key={playerId} playerId={playerId} playerName={name} />
+            <h1 className="truncate text-2xl font-bold leading-tight tracking-tight text-white">
+              {name}
+            </h1>
+            <p className="mt-0.5 text-sm font-medium text-white">
+              Hcp {playerHandicap >= 0 ? playerHandicap : `+${Math.abs(playerHandicap)}`}
+            </p>
+            <div className="mt-1">
+              <PlayerEmail key={playerId} playerId={playerId} playerName={name} onDark />
+            </div>
           </div>
         </div>
         <TestPlayerButton playerId={playerId} playerName={name} className="mt-3 w-full" />
-
-        <div className="mt-3 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-[0.08em] text-[#014421]">Date range</span>
-            <Segmented
-              label="Date range"
-              value={activePreset}
-              onChange={(id) => {
-                const preset = RANGE_PRESETS.find((p) => p.id === id);
-                if (preset) setDateRange(rangeForDays(preset.days));
-              }}
-              options={RANGE_PRESETS}
-            />
-          </div>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            <label className="text-[11px] font-medium text-stone-500">
-              From
-              <input
-                type="date"
-                value={dateRange.start}
-                max={dateRange.end}
-                onChange={(e) => setDateRange((prev) => ({ ...prev, start: e.target.value }))}
-                className={DATE_INPUT}
-              />
-            </label>
-            <label className="text-[11px] font-medium text-stone-500">
-              To
-              <input
-                type="date"
-                value={dateRange.end}
-                min={dateRange.start}
-                onChange={(e) => setDateRange((prev) => ({ ...prev, end: e.target.value }))}
-                className={DATE_INPUT}
-              />
-            </label>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowEmpty((v) => !v)}
-            className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-700 ring-1 ring-stone-200 hover:bg-stone-100"
-          >
-            {showEmpty ? (
-              <>
-                <EyeOff className="h-3.5 w-3.5" aria-hidden />
-                Hide empty sections
-              </>
-            ) : (
-              <>
-                <Eye className="h-3.5 w-3.5" aria-hidden />
-                Show empty sections
-              </>
-            )}
-          </button>
-          {!showEmpty && (
-            <p className="mt-1.5 text-center text-[11px] text-stone-400">
-              Empty blocks stay hidden so the session stays on what they&apos;ve logged.
-            </p>
-          )}
-        </div>
       </header>
 
-      <div id="coach-deepdive-scroll" className="flex-1 overflow-y-auto overflow-x-hidden px-4 pb-32 pt-3">
+      <div className="coach-deepdive-no-print shrink-0 border-b border-stone-200 bg-white px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-bold uppercase tracking-[0.08em] text-[#014421]">Date range</span>
+          <Segmented
+            label="Date range"
+            value={activePreset}
+            onChange={(id) => {
+              const preset = RANGE_PRESETS.find((p) => p.id === id);
+              if (preset) setDateRange(rangeForDays(preset.days));
+            }}
+            options={RANGE_PRESETS}
+          />
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <label className="text-[11px] font-medium text-stone-600">
+            From
+            <input
+              type="date"
+              value={dateRange.start}
+              max={dateRange.end}
+              onChange={(e) => setDateRange((prev) => ({ ...prev, start: e.target.value }))}
+              className={DATE_INPUT}
+            />
+          </label>
+          <label className="text-[11px] font-medium text-stone-600">
+            To
+            <input
+              type="date"
+              value={dateRange.end}
+              min={dateRange.start}
+              onChange={(e) => setDateRange((prev) => ({ ...prev, end: e.target.value }))}
+              className={DATE_INPUT}
+            />
+          </label>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowEmpty((v) => !v)}
+          className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-stone-50 px-3 py-2 text-xs font-semibold text-stone-800 ring-1 ring-stone-200 hover:bg-stone-100"
+        >
+          {showEmpty ? (
+            <>
+              <EyeOff className="h-3.5 w-3.5" aria-hidden />
+              Hide empty sections
+            </>
+          ) : (
+            <>
+              <Eye className="h-3.5 w-3.5" aria-hidden />
+              Show empty sections
+            </>
+          )}
+        </button>
+        {!showEmpty && (
+          <p className="mt-1.5 text-center text-[11px] text-stone-500">
+            Empty blocks stay hidden so you only see what they&apos;ve entered.
+          </p>
+        )}
+      </div>
+
+      <div id="coach-deepdive-scroll" className="flex-1 overflow-y-auto overflow-x-hidden px-4 pb-32 pt-4">
         <CoachReportShowEmptyProvider showEmpty={showEmpty}>
         <div className="w-full min-w-0 space-y-3" id="coach-deepdive-pdf-content">
           <div className="hidden border-b border-gray-200 pb-2 text-sm font-bold text-gray-900 print:block">
@@ -737,6 +755,7 @@ export default function PlayerDeepDivePage() {
           <CoachSessionDiscussFirst
             playerId={playerId}
             playerName={name}
+            playerGoal={playerGoal}
             strokeSaver={
               strokeOpportunityRows[0]
                 ? {
@@ -761,12 +780,13 @@ export default function PlayerDeepDivePage() {
                   }
                 : null
             }
-            hasGoals={!!playerGoal}
+            focusSlices={coachFocusSlices}
+            practiceSessionsInRange={practiceRawData.length}
             combineCount={coachCombineSnapshot.filter((r) => r.scoreDisplay).length}
             roundsInRange={roundsData.length}
           />
 
-          <div id="coach-report-body" className="space-y-3">
+          <div id="coach-report-body" className="space-y-3 scroll-mt-4">
           <CoachDeepDiveProfilePanels
             playerName={name}
             playerHandicap={playerHandicap}
@@ -774,6 +794,7 @@ export default function PlayerDeepDivePage() {
             playerGoal={playerGoal}
             goalsNotSaved={!playerGoal}
             accountability={coachAccountability}
+            focusSlices={coachFocusSlices}
             combineRows={coachCombineSnapshot}
             roundsInRange={roundsData.length}
             practiceSessionsInRange={practiceRawData.length}
@@ -828,9 +849,9 @@ export default function PlayerDeepDivePage() {
           </ReportSection>
           </ReportGate>
 
-          {strokeOpportunityRows.length > 0 && (
+            {strokeOpportunityRows.length > 0 && (
             <ReportSection title="Biggest stroke savers" subtitle="Where reaching the target saves the most shots">
-              <ol className="divide-y divide-stone-100">
+              <ol className="divide-y divide-[#014421]/8">
                 {strokeOpportunityRows.map((row, idx) => (
                   <li key={`${row.name}-${idx}`} className="coach-deepdive-stat-card flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#014421]/10 text-xs font-bold text-[#014421]">
@@ -843,7 +864,9 @@ export default function PlayerDeepDivePage() {
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className="text-base font-semibold tabular-nums text-[#014421]">−{row.estimatedGain.toFixed(2)}</p>
+                      <p className="text-base font-semibold tabular-nums text-[#014421]">
+                        −{row.estimatedGain.toFixed(2)}
+                      </p>
                       <p className="text-[10px] text-stone-400">shots / round</p>
                     </div>
                   </li>

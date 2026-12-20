@@ -67,7 +67,7 @@ export default function AppFrame({
 
   return (
     <div
-      className="app-frame-outer h-screen w-full flex justify-center bg-gray-100 overflow-hidden"
+      className="app-frame-outer h-screen h-dvh w-full flex justify-center bg-gray-100 overflow-hidden"
       style={{ overflowX: "clip" }}
     >
       <ScreenTracker />

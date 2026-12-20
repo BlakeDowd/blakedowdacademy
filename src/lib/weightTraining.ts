@@ -715,14 +715,66 @@ export function replaceWorkoutExercise(current: WorkoutExercise, next: Exercise)
   };
 }
 
-/** Label for what comes after the rest that started from this exercise slot. */
-export function nextExerciseAfterRest(session: WorkoutSession, workoutExerciseId: string): string {
+/** What comes after the rest that started from this exercise slot.
+ * Pass `justCompletedSetId` when the set was marked done in the same click —
+ * React state may not have that completion yet.
+ */
+export function nextExerciseTargetAfterRest(
+  session: WorkoutSession,
+  workoutExerciseId: string,
+  justCompletedSetId?: string | null,
+): { id: string | null; name: string } {
   const index = session.exercises.findIndex((ex) => ex.id === workoutExerciseId);
-  if (index < 0) return session.exercises[0]?.name || "Next exercise";
+  if (index < 0) {
+    const first = session.exercises[0];
+    return { id: first?.id ?? null, name: first?.name || "Next exercise" };
+  }
   const current = session.exercises[index];
-  if (current.sets.some((set) => !set.completed)) return current.name;
+  const setsDone = current.sets.map((set) =>
+    set.id === justCompletedSetId ? { ...set, completed: true } : set,
+  );
+  // More sets left on this exercise → rest, then stay here.
+  if (setsDone.some((set) => !set.completed)) {
+    return { id: current.id, name: current.name };
+  }
+  // Last set of this exercise → next movement in the list.
   const following = session.exercises[index + 1];
-  return following?.name || "Workout finished";
+  return {
+    id: following?.id ?? null,
+    name: following?.name || "Workout finished",
+  };
+}
+
+/** Label for what comes after the rest that started from this exercise slot. */
+export function nextExerciseAfterRest(
+  session: WorkoutSession,
+  workoutExerciseId: string,
+  justCompletedSetId?: string | null,
+): string {
+  return nextExerciseTargetAfterRest(session, workoutExerciseId, justCompletedSetId).name;
+}
+
+const FOCUS_EXERCISE_KEY = "weight_training_focus_ex_v1";
+
+export function saveFocusExerciseId(id: string | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (!id) localStorage.removeItem(FOCUS_EXERCISE_KEY);
+    else localStorage.setItem(FOCUS_EXERCISE_KEY, id);
+  } catch {
+    /* quota */
+  }
+}
+
+export function consumeFocusExerciseId(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const id = localStorage.getItem(FOCUS_EXERCISE_KEY);
+    if (id) localStorage.removeItem(FOCUS_EXERCISE_KEY);
+    return id;
+  } catch {
+    return null;
+  }
 }
 
 export function startEmptyWorkout(title = "Workout"): WorkoutSession {

@@ -125,6 +125,76 @@ export function topCategoryFromLogs(rows: PracticeLogAccountabilityRow[]): GoalF
   return best;
 }
 
+export type FocusHoursSlice = {
+  area: GoalFocusArea;
+  hours: number;
+};
+
+const FOCUS_ORDER: GoalFocusArea[] = [
+  "Driving",
+  "Irons",
+  "Wedges",
+  "Chipping",
+  "Bunkers",
+  "Putting",
+  "On-Course",
+  "Mental/Strategy",
+];
+
+/**
+ * Hours by focus for a Mon–Sun window — prefers timed practice_logs, falls back to practice rows by type.
+ */
+export function hoursByFocusForWeek(
+  logs: PracticeLogAccountabilityRow[],
+  practiceRows: {
+    type?: string | null;
+    log_type?: string | null;
+    duration_minutes?: number | null;
+    created_at?: string | null;
+    user_id?: string;
+  }[],
+  userId: string,
+  weekStart: Date,
+): FocusHoursSlice[] {
+  const weekEnd = endOfWeekSundayLocal(weekStart);
+  const ws = weekStart.getTime();
+  const we = weekEnd.getTime();
+  const minutes = new Map<GoalFocusArea, number>();
+
+  const add = (area: GoalFocusArea, dm: number) => {
+    if (!Number.isFinite(dm) || dm <= 0) return;
+    minutes.set(area, (minutes.get(area) ?? 0) + dm);
+  };
+
+  let fromLogs = 0;
+  for (const r of logs) {
+    if (r.user_id !== userId) continue;
+    const t = r.created_at ? new Date(r.created_at).getTime() : NaN;
+    if (!Number.isFinite(t) || t < ws || t >= we) continue;
+    const dm = Number(r.duration_minutes ?? 0);
+    if (!Number.isFinite(dm) || dm <= 0) continue;
+    add(logTypeToFocusArea(r.log_type), dm);
+    fromLogs += dm;
+  }
+
+  if (fromLogs === 0) {
+    for (const r of practiceRows) {
+      if (r.user_id != null && r.user_id !== userId) continue;
+      const t = r.created_at ? new Date(r.created_at).getTime() : NaN;
+      if (!Number.isFinite(t) || t < ws || t >= we) continue;
+      const dm = Number(r.duration_minutes ?? 0);
+      if (!Number.isFinite(dm) || dm <= 0) continue;
+      const raw = r.type || r.log_type;
+      add(raw ? normalizeFocusArea(raw) : logTypeToFocusArea(raw), dm);
+    }
+  }
+
+  return FOCUS_ORDER.map((area) => ({
+    area,
+    hours: Math.round(((minutes.get(area) ?? 0) / 60) * 100) / 100,
+  })).filter((s) => s.hours > 0.01);
+}
+
 /**
  * Commitment health 0–1: 70% time ratio vs goal (capped at 1), 30% focus alignment (1 = match).
  */

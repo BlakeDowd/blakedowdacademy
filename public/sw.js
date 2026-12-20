@@ -1,4 +1,4 @@
-/* Blake Dowd Golf — Web Push + home-screen app badge (v4) */
+/* Blake Dowd Golf — Web Push + home-screen app badge (v5 — gym rest → next exercise) */
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
@@ -59,7 +59,9 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const href = (event.notification.data && event.notification.data.href) || "/";
+  const data = event.notification.data || {};
+  const href = data.href || "/";
+  const exerciseId = data.exerciseId || null;
   event.waitUntil(
     Promise.all([
       setHomeBadge(0),
@@ -69,7 +71,19 @@ self.addEventListener("notificationclick", (event) => {
       self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
         for (const client of clients) {
           if ("focus" in client) {
-            client.postMessage({ type: "notification-click", href, clearBadge: true });
+            client.postMessage({
+              type: "notification-click",
+              href,
+              exerciseId,
+              clearBadge: true,
+            });
+            if (typeof client.navigate === "function" && href) {
+              try {
+                client.navigate(href);
+              } catch (_) {
+                /* ignore */
+              }
+            }
             return client.focus();
           }
         }
@@ -104,6 +118,7 @@ self.addEventListener("message", (event) => {
     const title = data.title || "Rest done";
     const body = data.body || "";
     const href = data.href || "/weight-training";
+    const exerciseId = data.exerciseId || null;
     const id = setTimeout(() => {
       workoutRestTimers.delete(tag);
       void self.registration.showNotification(title, {
@@ -111,7 +126,7 @@ self.addEventListener("message", (event) => {
         icon: "/icons/icon-192.png",
         badge: "/icons/icon-192.png",
         tag,
-        data: { href },
+        data: { href, exerciseId, action: "focus-exercise" },
       });
     }, delay);
     workoutRestTimers.set(tag, id);

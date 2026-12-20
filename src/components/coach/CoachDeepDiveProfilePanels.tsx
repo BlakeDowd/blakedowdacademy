@@ -11,13 +11,13 @@ import {
 import {
   DEFAULT_PLAYER_GOAL,
   normalizeFocusArea,
-  commitmentHealthBarClass,
-  commitmentHealthScore,
+  type FocusHoursSlice,
 } from "@/lib/goalAccountability";
 import type { CoachCombineSnapshotRow } from "@/lib/coachPlayerCombineSnapshot";
 import type { AcademyTrophyDbRow } from "@/components/AcademyTrophyCasePanel";
 import { ReportEmpty, ReportRow, ReportSection, ReportTile } from "@/components/coach/CoachReportParts";
 import { ReportGate } from "@/components/coach/CoachReportVisibility";
+import { PracticeHoursShowcase } from "@/components/coach/PracticeHoursShowcase";
 
 export type CoachDeepDiveProfilePanelsProps = {
   playerName: string;
@@ -27,6 +27,7 @@ export type CoachDeepDiveProfilePanelsProps = {
   /** When true, weekly commitment uses app defaults until the player saves goals */
   goalsNotSaved: boolean;
   accountability: GoalAccountabilityState | null;
+  focusSlices?: FocusHoursSlice[];
   combineRows: CoachCombineSnapshotRow[];
   roundsInRange: number;
   practiceSessionsInRange: number;
@@ -53,6 +54,7 @@ export function CoachDeepDiveProfilePanels({
   playerGoal,
   goalsNotSaved,
   accountability,
+  focusSlices = [],
   combineRows,
   roundsInRange,
   practiceSessionsInRange,
@@ -68,18 +70,11 @@ export function CoachDeepDiveProfilePanels({
   );
   const focus = normalizeFocusArea(playerGoal?.focus_area ?? "Putting");
 
-  const health = accountability
-    ? commitmentHealthScore(accountability.actualHours, accountability.commitmentHours, accountability.focusMismatch)
-    : null;
   const eliteHoursShortfall =
     !!accountability &&
     hoursPreset === "15+" &&
     accountability.commitmentHours > 0 &&
     accountability.actualHours < accountability.commitmentHours * 0.5;
-  const weekQuiet =
-    accountability != null &&
-    accountability.actualHours < 0.05 &&
-    (accountability.metrics?.logCountThisWeek ?? 0) === 0;
 
   const trophyCount = new Set(
     unlockedTrophies.map((t) => (t.achievement_id || "").trim().toLowerCase()).filter(Boolean),
@@ -127,49 +122,23 @@ export function CoachDeepDiveProfilePanels({
 
       <ReportGate empty={!accountability}>
         <ReportSection
-          title="Last week"
-          subtitle="Last complete Mon–Sun (not the in-progress week — so lesson day doesn’t skew it)"
+          title="Practice hours"
+          subtitle="Last complete Mon–Sun · what they logged vs the goal they set"
         >
           {accountability ? (
-            <>
-              <div className="flex items-baseline justify-between gap-2">
-                <p className="text-2xl font-bold tabular-nums text-stone-900">
-                  {accountability.actualHours.toFixed(1)}
-                  <span className="text-sm font-semibold text-stone-400">h</span>
-                </p>
-                <p className="text-xs font-medium text-stone-500">of {accountability.commitmentHours.toFixed(1)}h goal</p>
-              </div>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-stone-100">
-                <div
-                  className={`h-full rounded-full ${commitmentHealthBarClass(health ?? 0, { eliteHoursShortfall })}`}
-                  style={{ width: `${Math.min(100, accountability.hourProgressPct)}%` }}
-                />
-              </div>
-              {weeklyAvgHours != null && (
-                <p className="mt-2 text-xs text-stone-600">
-                  <span className="font-semibold tabular-nums text-stone-800">{weeklyAvgHours.toFixed(1)}h</span>
-                  {" "}avg / week over the last {weeklyAvgWeeks} complete weeks
-                  {accountability.commitmentHours > 0 && (
-                    <span className="text-stone-400">
-                      {" "}
-                      · {Math.round((weeklyAvgHours / accountability.commitmentHours) * 100)}% of weekly goal
-                    </span>
-                  )}
-                </p>
-              )}
-              {goalsNotSaved && (
-                <p className="mt-2 text-[11px] text-stone-400">Using the default goal until {firstName} saves one.</p>
-              )}
-              {!weekQuiet && (
-                <div className="mt-3 space-y-1 text-xs text-stone-600">
-                  <p>
-                    {accountability.focusMismatch
-                      ? `Most time went on ${accountability.metrics?.topCategory ?? "another area"}, but their focus is ${focus}.`
-                      : `Time logged matches their focus on ${focus}.`}
-                  </p>
-                </div>
-              )}
-            </>
+            <PracticeHoursShowcase
+              actualHours={accountability.actualHours}
+              goalHours={accountability.commitmentHours}
+              focusArea={focus}
+              focusMismatch={accountability.focusMismatch}
+              topCategory={accountability.metrics?.topCategory ?? null}
+              focusSlices={focusSlices}
+              weeklyAvgHours={weeklyAvgHours}
+              weeklyAvgWeeks={weeklyAvgWeeks}
+              goalsNotSaved={goalsNotSaved}
+              playerFirstName={firstName}
+              eliteHoursShortfall={eliteHoursShortfall}
+            />
           ) : (
             <ReportEmpty>No practice loaded for last week.</ReportEmpty>
           )}
